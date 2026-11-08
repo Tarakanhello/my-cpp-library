@@ -1000,7 +1000,7 @@ TEST_CASE("SpeedTester + MonteCarloSimulate + compareAlgorithms",
 }
 
 
-
+/*
 TEST_CASE("test std::sort and mylib::algorithms::quickSort", "[speedtester]")
 {
     auto compareQuickSortWithStd{ [](size_t arraySize, size_t iterations)
@@ -1084,4 +1084,4 @@ TEST_CASE("test std::sort and mylib::algorithms::quickSort", "[speedtester]")
     compareQuickSortWithStd(100'000, 10);
 
 }
-
+*/

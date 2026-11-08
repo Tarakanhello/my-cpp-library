@@ -1411,3 +1411,67 @@ TEST_CASE("ChunkedArray exception safety", "[chunked_array][exceptions]")
         REQUIRE(arr[1].value == 43);
     }
 }
+
+
+TEST_CASE("ChunkedArray regression: --iterator at chunk boundary",
+          "[chunked_array][iterators][regression]")
+{
+    using ChunkedInt = mylib::ChunkedArray<int>;
+
+    SECTION("-- from first element of second chunk points to last of first")
+    {
+        // 37 = 32 + 5: два блока, второй неполный
+        ChunkedInt arr;
+        for (int i = 0; i < 37; ++i) arr.push_back(i);
+
+        auto it = arr.begin() + 32;      // (chunk1, offset=0)
+        auto prev = it - 1;              // должен быть (chunk0, offset=31)
+        REQUIRE(*prev == 31);            // последний элемент chunk0
+        REQUIRE(prev == arr.begin() + 31);
+    }
+
+    SECTION("std::reverse works across chunk boundary")
+    {
+        ChunkedInt arr;
+        for (int i = 0; i < 37; ++i) arr.push_back(i);
+
+        std::reverse(arr.begin(), arr.end());
+        for (int i = 0; i < 37; ++i)
+        {
+            INFO("i = " << i);
+            REQUIRE(arr[i] == 36 - i);
+        }
+    }
+
+    SECTION("reverse iterators produce exactly size() elements")
+    {
+        ChunkedInt arr;
+        for (int i = 0; i < 37; ++i) arr.push_back(i);
+
+        std::vector<int> reversed;
+        for (auto it = arr.rbegin(); it != arr.rend(); ++it)
+            reversed.push_back(*it);
+
+        REQUIRE(reversed.size() == arr.size());
+        for (size_t i = 0; i < arr.size(); ++i)
+            REQUIRE(reversed[i] == static_cast<int>(arr.size() - 1 - i));
+    }
+
+    SECTION("test case works for multiple boundary sizes")
+    {
+        for (size_t sz : { size_t{32}, size_t{33}, size_t{37}, size_t{64},
+                          size_t{65}, size_t{96}, size_t{97} })
+        {
+            INFO("size = " << sz);
+            ChunkedInt arr;
+            for (size_t i = 0; i < sz; ++i) arr.push_back(static_cast<int>(i));
+
+            std::reverse(arr.begin(), arr.end());
+            for (size_t i = 0; i < sz; ++i)
+            {
+                INFO("i = " << i);
+                REQUIRE(arr[i] == static_cast<int>(sz - 1 - i));
+            }
+        }
+    }
+}

@@ -4,7 +4,7 @@ add_executable(unit_tests
     #test_math.cpp
     #test_structs.cpp
     #test_vector.cpp
-    #test_chunked_array.cpp
+    test_chunked_array.cpp
     #test_list.cpp
     #test_static_free_list.cpp
     #test_free_list.cpp

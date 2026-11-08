@@ -997,21 +997,30 @@ constexpr mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::
     ConstIterator& mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::
     ConstIterator::operator--() noexcept
 {
-    assert(m_chunkPtr && m_currentElementPtr && m_chunkPtr < m_chunksEnd);
+    assert(m_chunkPtr && m_chunkPtr <= m_chunksEnd);
 
     if (m_chunkPtr == m_chunkBegin && m_offset == 0)
     {
+        // уже на первом элементе первого блока – декремент невозможен
         m_currentElementPtr = nullptr;
         return *this;
     }
 
-    if(0 == m_offset)
+    if (m_chunkPtr == m_chunksEnd) // Если мы в end()
     {
-        m_offset = m_chunkSize;
         --m_chunkPtr;
+        m_offset = m_chunkSize;
     }
 
-    --m_offset;
+    if(0 == m_offset)
+    {
+        --m_chunkPtr;
+        m_offset = m_chunkSize - 1;
+    }
+    else
+    {
+        --m_offset;
+    }
 
     if(m_chunkPtr >= m_chunkBegin && m_chunkPtr < m_chunksEnd)
     {
@@ -1051,12 +1060,15 @@ constexpr mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::
         return *this;
     }
 
-    assert(m_chunkPtr && m_currentElementPtr && m_chunkPtr < m_chunksEnd);
+    assert(m_chunkPtr && m_chunkPtr <= m_chunksEnd);
 
     if(n < 0)
     {
         return (*this -= -n);
     }
+
+    // Теперь n > 0 — значит, мы идём вперёд. Итератор должен быть валидным.
+    assert(m_currentElementPtr && "Cannot advance past end()");
 
     if(static_cast<size_t>(n) >= m_chunkSize)
     {
@@ -1105,7 +1117,7 @@ constexpr mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::
         return *this;
     }
 
-    assert(m_chunkPtr && m_currentElementPtr && m_chunkPtr < m_chunksEnd);
+    assert(m_chunkPtr && m_chunkPtr <= m_chunksEnd);
 
     if(n < 0)
     {
@@ -1125,6 +1137,12 @@ constexpr mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::
             m_offset = 0;
             return *this;
         }
+    }
+
+    if(m_chunkPtr == m_chunksEnd)
+    {
+        --m_chunkPtr;
+        m_offset = m_chunkSize;
     }
 
     if(static_cast<std::ptrdiff_t>(m_offset) - n < 0)
@@ -1529,7 +1547,7 @@ constexpr mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::Iterator&
     mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::
     Iterator::operator--() noexcept
 {
-    assert(m_chunkPtr && m_currentElementPtr && m_chunkPtr < m_chunksEnd);
+    assert(m_chunkPtr && m_chunkPtr <= m_chunksEnd);
 
     if (m_chunkPtr == m_chunkBegin && m_offset == 0)
     {
@@ -1538,13 +1556,21 @@ constexpr mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::Iterator&
         return *this;
     }
 
-    if(0 == m_offset)
+    if (m_chunkPtr == m_chunksEnd) // Если мы в end()
     {
-        m_offset = m_chunkSize;
         --m_chunkPtr;
+        m_offset = m_chunkSize;
     }
 
-    --m_offset;
+    if(0 == m_offset)
+    {
+        --m_chunkPtr;
+        m_offset = m_chunkSize - 1;
+    }
+    else
+    {
+        --m_offset;
+    }
 
     if(m_chunkPtr >= m_chunkBegin && m_chunkPtr < m_chunksEnd)
     {
@@ -1584,12 +1610,15 @@ constexpr mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::Iterator&
         return *this;
     }
 
-    assert(m_chunkPtr && m_currentElementPtr && m_chunkPtr < m_chunksEnd);
+    assert(m_chunkPtr && m_chunkPtr <= m_chunksEnd);
 
     if(n < 0)
     {
         return (*this -= -n);
     }
+
+    // Теперь n > 0 — значит, мы идём вперёд. Итератор должен быть валидным.
+    assert(m_currentElementPtr && "Cannot advance past end()");
 
     if(static_cast<size_t>(n) >= m_chunkSize)
     {
@@ -1638,7 +1667,7 @@ constexpr mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::Iterator&
         return *this;
     }
 
-    assert(m_chunkPtr && m_currentElementPtr && m_chunkPtr < m_chunksEnd);
+    assert(m_chunkPtr && m_chunkPtr <= m_chunksEnd);
 
     if(n < 0)
     {
@@ -1658,6 +1687,14 @@ constexpr mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::Iterator&
             m_offset = 0;
             return *this;
         }
+    }
+
+    // Если мы были в end() (offset = 0, chunkPtr = end),
+    // нам нужно сдвинуться на последний блок.
+    if(m_chunkPtr == m_chunksEnd)
+    {
+        --m_chunkPtr;
+        m_offset = m_chunkSize;
     }
 
     if(static_cast<std::ptrdiff_t>(m_offset) - n < 0)
