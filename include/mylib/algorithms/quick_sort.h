@@ -5,7 +5,7 @@
 #include <iterator>
 #include <utility>
 
-#include "mylib/algorithms/insertionSort.h"
+#include "mylib/algorithms/insertion_sort.h"
 #include "mylib/core/structs.h"
 #include "mylib/random/distributions.h"
 

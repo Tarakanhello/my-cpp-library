@@ -167,6 +167,19 @@ namespace mylib
          */
         Vector(const Vector<T, ALLOCATOR>& other);
 
+
+        template<std::input_iterator IT>
+        Vector(IT begin, IT end)
+        {
+            while(begin != end)
+            {
+                push_back(*begin);
+                ++begin;
+            }
+        }
+
+
+
         /**
          * @brief Оператор присваивания копированием (через copy-and-swap).
          * @param other Вектор для копирования.
@@ -592,6 +605,13 @@ namespace mylib
 
         return result;
     }
+
+
+    /**
+    * @brief Deduction guide for constructing Vector from iterators.
+    */
+    template<std::input_iterator IT>
+    Vector(IT, IT) -> Vector<typename std::iter_value_t<IT>>;
 
 } // end namespace
 

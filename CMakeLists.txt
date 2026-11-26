@@ -65,9 +65,10 @@ add_library(mylib STATIC
     include/mylib/math/statistics.h
     include/mylib/utility/speed_tester.h
     include/mylib/utility.h
-    include/mylib/algorithms/insertionSort.h
+    include/mylib/algorithms/insertion_sort.h
     include/mylib/algorithms.h
     include/mylib/algorithms/quick_sort.h
+    include/mylib/algorithms/merge_sort.h
 
 
 

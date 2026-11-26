@@ -2,7 +2,8 @@
 #define ALGORITHMS_H
 
 
-#include "mylib/algorithms/insertionSort.h"
+#include "mylib/algorithms/insertion_sort.h"
+#include "mylib/algorithms/merge_sort.h"
 #include "mylib/algorithms/quick_sort.h"
 
 #include "mylib/random/algorithms.h"

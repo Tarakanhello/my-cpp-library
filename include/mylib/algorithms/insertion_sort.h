@@ -1,5 +1,5 @@
-#ifndef INSERTIONSORT_H
-#define INSERTIONSORT_H
+#ifndef INSERTION_SORT_H
+#define INSERTION_SORT_H
 
 #include <concepts>
 #include <cstddef>
@@ -99,4 +99,4 @@ void insertSort(IT begin, IT end, const COMPARATOR& comp = COMPARATOR())
 
 } // end namespace mylib::algorithms
 
-#endif // INSERTIONSORT_H
+#endif // INSERTION_SORT_H
