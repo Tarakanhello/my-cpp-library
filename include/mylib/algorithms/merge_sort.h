@@ -36,7 +36,7 @@ template<typename ITv, typename ITs, typename COMPARATOR>
 void mergeSortHelper(ITv vectorBegin, ITv vectorEnd, ITs storageBegin, ITs storageEnd, const COMPARATOR& comp)
 {
     auto size{ std::distance(storageBegin, storageEnd) };
-    if(size > 2)
+    if(size > 16)
     {
         ITs storageMiddle{ std::next(storageBegin, size / 2) };
         ITv vectorMiddle{ std::next(vectorBegin, size / 2) };
