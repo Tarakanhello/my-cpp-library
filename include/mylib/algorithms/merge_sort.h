@@ -144,7 +144,7 @@ void mergeSort(IT begin, IT end, const COMPARATOR& comp = COMPARATOR())
 
     mylib::Vector storage(begin, end);
 
-    mergeSortHelper(begin, end, storage.begin(), storage.end(), comp);
+    detail::mergeSortHelper(begin, end, storage.begin(), storage.end(), comp);
 }
 
 

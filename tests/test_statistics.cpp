@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <list>
 #include <numeric>
 #include <thread>
 #include <vector>

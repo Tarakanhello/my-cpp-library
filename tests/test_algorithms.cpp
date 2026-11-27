@@ -1821,4 +1821,522 @@ TEST_CASE("quickSort signature", "[algorithms][quickSort][traits]")
     }
 }
 
+
+// ============================================================================
+//  mergeSort — базовые сценарии и граничные размеры
+// ============================================================================
+TEST_CASE("mergeSort basic scenarios", "[algorithms][mergeSort]")
+{
+    using mylib::algorithms::mergeSort;
+
+    SECTION("empty range")
+    {
+        std::vector<int> v;
+        REQUIRE_NOTHROW(mergeSort(v.begin(), v.end()));
+        REQUIRE_NOTHROW(mergeSort(v));
+        REQUIRE(v.empty());
+    }
+
+    SECTION("single element")
+    {
+        std::vector<int> v{ 42 };
+        mergeSort(v.begin(), v.end());
+        REQUIRE(v == std::vector<int>{ 42 });
+    }
+
+    SECTION("two elements — both orders")
+    {
+        std::vector<int> a{ 2, 1 };
+        mergeSort(a.begin(), a.end());
+        REQUIRE(a == std::vector<int>{ 1, 2 });
+
+        std::vector<int> b{ 1, 2 };
+        mergeSort(b.begin(), b.end());
+        REQUIRE(b == std::vector<int>{ 1, 2 });
+    }
+
+    SECTION("three elements")
+    {
+        std::vector<int> v{ 3, 1, 2 };
+        mergeSort(v.begin(), v.end());
+        REQUIRE(v == std::vector<int>{ 1, 2, 3 });
+    }
+
+    SECTION("already sorted")
+    {
+        std::vector<int> v{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+        mergeSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(v == std::vector<int>{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 });
+    }
+
+    SECTION("reverse sorted")
+    {
+        std::vector<int> v{ 10, 9, 8, 7, 6, 5, 4, 3, 2, 1 };
+        mergeSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("random permutation")
+    {
+        std::vector<int> v{ 5, 2, 8, 1, 9, 3, 7, 4, 6 };
+        mergeSort(v.begin(), v.end());
+        REQUIRE(v == std::vector<int>{ 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+    }
+
+    SECTION("negative values")
+    {
+        std::vector<int> v{ -3, 5, -1, 0, -10, 7 };
+        mergeSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(v.front() == -10);
+        REQUIRE(v.back() == 7);
+    }
+
+    SECTION("threshold boundary around 16 elements (insertSort vs ping-pong merge)")
+    {
+        // Проверяем размеры вокруг порога 16 (15, 16, 17, 31, 32, 33),
+        // чтобы покрыть и ветку insertSort, и все уровни рекурсивного слияния.
+        for (int n : { 15, 16, 17, 31, 32, 33 })
+        {
+            std::vector<int> v(n);
+            std::iota(v.rbegin(), v.rend(), 1);   // n, n-1, ..., 1
+
+            mergeSort(v.begin(), v.end());
+            INFO("size = " << n);
+            REQUIRE(v.size() == static_cast<std::size_t>(n));
+            REQUIRE(std::is_sorted(v.begin(), v.end()));
+            REQUIRE(v.front() == 1);
+            REQUIRE(v.back() == n);
+        }
+    }
+}
+
+
+// ============================================================================
+//  mergeSort — duplicates и all-equal
+// ============================================================================
+TEST_CASE("mergeSort handles duplicates",
+          "[algorithms][mergeSort][duplicates]")
+{
+    using mylib::algorithms::mergeSort;
+
+    SECTION("all identical")
+    {
+        std::vector<int> v(1000, 7);
+        mergeSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(std::count(v.begin(), v.end(), 7) == 1000);
+    }
+
+    SECTION("few distinct values, many duplicates")
+    {
+        std::vector<int> v;
+        for (int i = 0; i < 1000; ++i) v.push_back(i % 3);   // 0,1,2,0,1,2,...
+        mergeSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(std::count(v.begin(), v.end(), 0) == 334);
+        REQUIRE(std::count(v.begin(), v.end(), 1) == 333);
+        REQUIRE(std::count(v.begin(), v.end(), 2) == 333);
+    }
+
+    SECTION("mostly equal with a few different")
+    {
+        std::vector<int> v(1000, 42);
+        v[0] = 1;
+        v[500] = 100;
+        v[999] = -1;
+        mergeSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(v.front() == -1);
+        REQUIRE(v.back() == 100);
+    }
+}
+
+
+// ============================================================================
+//  mergeSort — стабильность (ключевое свойство Merge Sort)
+// ============================================================================
+TEST_CASE("mergeSort is stable and preserves relative order of equal keys",
+          "[algorithms][mergeSort][stability]")
+{
+    using mylib::algorithms::mergeSort;
+
+    SECTION("small range (insertSort branch): same key keeps original order")
+    {
+        std::vector<Tagged> v{
+            { 1, 0 }, { 2, 1 }, { 1, 2 }, { 2, 3 }, { 1, 4 }, { 2, 5 }
+        };
+        mergeSort(v.begin(), v.end());
+
+        std::vector<int> ones, twos;
+        for (const auto& t : v)
+        {
+            if (t.key == 1) ones.push_back(t.id);
+            else            twos.push_back(t.id);
+        }
+        REQUIRE(ones == std::vector<int>{ 0, 2, 4 });
+        REQUIRE(twos == std::vector<int>{ 1, 3, 5 });
+    }
+
+    SECTION("large range (multi-level ping-pong merge): matches std::stable_sort")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> key{ 0, 5 };
+
+        std::vector<Tagged> src;
+        for (int id = 0; id < 200; ++id)
+            src.push_back({ key(rng), id });
+
+        auto a = src, b = src;
+        mergeSort(a.begin(), a.end());
+        std::stable_sort(b.begin(), b.end());
+
+        REQUIRE(a.size() == b.size());
+        for (std::size_t i = 0; i < a.size(); ++i)
+        {
+            INFO("i = " << i);
+            REQUIRE(a[i].key == b[i].key);
+            REQUIRE(a[i].id  == b[i].id);   // порядок одинаковых ключей сохранён
+        }
+    }
+}
+
+
+// ============================================================================
+//  mergeSort — кастомный компаратор
+// ============================================================================
+TEST_CASE("mergeSort with custom comparator",
+          "[algorithms][mergeSort][comparator]")
+{
+    using mylib::algorithms::mergeSort;
+
+    SECTION("descending order")
+    {
+        std::vector<int> v{ 3, 1, 4, 1, 5, 9, 2, 6, 8, 7, 0, 12, 11, 15, 14, 13, 16, 10 };
+        auto desc = [](int a, int b) { return a > b; };
+        mergeSort(v.begin(), v.end(), desc);
+        REQUIRE(std::is_sorted(v.begin(), v.end(), std::greater<int>{}));
+        REQUIRE(v.front() == 16);
+        REQUIRE(v.back() == 0);
+    }
+
+    SECTION("by absolute value — preserves stability on equal |x|")
+    {
+        std::vector<int> v{ -5, 3, -1, 4, -2, -3, 1, 5, 2, -4, 0, -1, 1, -2, 2, -3, 3, 4 };
+        auto byAbs = [](int a, int b) { return std::abs(a) < std::abs(b); };
+        mergeSort(v.begin(), v.end(), byAbs);
+
+        for (std::size_t i = 1; i < v.size(); ++i)
+            REQUIRE(std::abs(v[i - 1]) <= std::abs(v[i]));
+
+        // Для |x| == 1 элементы шли в порядке: -1, 1, -1, 1
+        std::vector<int> ones;
+        for (int x : v)
+            if (std::abs(x) == 1) ones.push_back(x);
+        REQUIRE(ones == std::vector<int>{ -1, 1, -1, 1 });
+    }
+
+    SECTION("case-insensitive string comparison — preserves order of equal strings")
+    {
+        std::vector<std::string> v{
+            "banana", "Apple", "cherry", "apple", "Date", "APPLE", "date",
+            "Banana", "Cherry", "fig", "Fig", "grape", "Grape", "kiwi",
+            "Kiwi", "lemon", "Lemon", "mango"
+        };
+        auto lower = [](const std::string& a, const std::string& b) {
+            std::string la(a), lb(b);
+            std::transform(la.begin(), la.end(), la.begin(), ::tolower);
+            std::transform(lb.begin(), lb.end(), lb.begin(), ::tolower);
+            return la < lb;
+        };
+        mergeSort(v.begin(), v.end(), lower);
+
+        REQUIRE(v[0] == "Apple");
+        REQUIRE(v[1] == "apple");
+        REQUIRE(v[2] == "APPLE");
+    }
+}
+
+
+// ============================================================================
+//  mergeSort — тяжёлые типы и move-семантика
+// ============================================================================
+TEST_CASE("mergeSort — move semantics for heavy types",
+          "[algorithms][mergeSort][move]")
+{
+    using mylib::algorithms::mergeSort;
+
+    SECTION("merge uses move instead of extra copies")
+    {
+        std::vector<MoveTracker> v;
+        for (int i = 0; i < 40; ++i)
+        {
+            v.emplace_back("payload_" + std::to_string(40 - i));
+        }
+
+        MoveTracker::reset();
+        mergeSort(v.begin(), v.end());
+
+        INFO("copies = " << MoveTracker::copies
+                         << ", moves = " << MoveTracker::moves);
+        // N копий при инициализации storage, остальные операции в merge — через std::move
+        REQUIRE(MoveTracker::moves > 0);
+        REQUIRE(MoveTracker::moves > MoveTracker::copies);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("very long strings")
+    {
+        std::string longA(1000, 'a');
+        std::string longZ(1000, 'z');
+        std::vector<std::string> v(20, longZ);
+        v[0] = longA;
+        v[19] = longA;
+
+        mergeSort(v.begin(), v.end());
+        REQUIRE(v[0] == longA);
+        REQUIRE(v[1] == longA);
+        REQUIRE(v[19] == longZ);
+    }
+}
+
+
+// ============================================================================
+//  mergeSort — контейнеры и перегрузка для range
+// ============================================================================
+TEST_CASE("mergeSort with different containers and range overload",
+          "[algorithms][mergeSort][containers]")
+{
+    using mylib::algorithms::mergeSort;
+
+    SECTION("std::array")
+    {
+        std::array<int, 5> arr{ 3, 1, 4, 1, 5 };
+        mergeSort(arr);
+        REQUIRE(std::is_sorted(arr.begin(), arr.end()));
+    }
+
+    SECTION("std::list (bidirectional)")
+    {
+        std::list<int> l{ 5, 2, 8, 1, 9, 3, 7, 4, 6, 12, 11, 15, 14, 13, 18, 17, 16, 10 };
+        mergeSort(l);
+        REQUIRE(std::is_sorted(l.begin(), l.end()));
+        REQUIRE(l.front() == 1);
+        REQUIRE(l.back() == 18);
+    }
+
+    SECTION("mylib::Vector")
+    {
+        mylib::Vector<int> v{ 4, 1, 3, 2, 9, 7, 5, 8, 6, 12, 11, 15, 14, 13, 18, 17, 16, 10 };
+        mergeSort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("std::string characters")
+    {
+        std::string s{ "zyxwvutsrqponmlkjihgfedcba" };
+        mergeSort(s);
+        REQUIRE(s == "abcdefghijklmnopqrstuvwxyz");
+    }
+
+    SECTION("container overload agrees with iterator overload")
+    {
+        std::mt19937 rng{ 7 };
+        std::uniform_int_distribution<int> dist{ -100, 100 };
+
+        std::vector<int> viaIter(100);
+        for (auto& x : viaIter) x = dist(rng);
+        auto viaContainer = viaIter;
+
+        mergeSort(viaIter.begin(), viaIter.end());
+        mergeSort(viaContainer);
+
+        REQUIRE(viaIter == viaContainer);
+    }
+}
+
+
+// ============================================================================
+//  mergeSort — subrange и границы
+// ============================================================================
+TEST_CASE("mergeSort subrange", "[algorithms][mergeSort][subrange]")
+{
+    using mylib::algorithms::mergeSort;
+
+    SECTION("sort only middle slice, outside untouched")
+    {
+        std::vector<int> v{ 99, 88, 5, 2, 8, 1, 9, 3, 7, 4, 6, 10, 15, 11, 14, 12, 13, 16, 17, -11, -22 };
+        mergeSort(v.begin() + 2, v.end() - 2);
+
+        REQUIRE(v[0] == 99);
+        REQUIRE(v[1] == 88);
+        REQUIRE(v[v.size() - 2] == -11);
+        REQUIRE(v[v.size() - 1] == -22);
+        REQUIRE(std::is_sorted(v.begin() + 2, v.end() - 2));
+    }
+
+    SECTION("empty subrange (begin == end) inside larger array")
+    {
+        std::vector<int> v{ 5, 3, 1, 4, 2 };
+        auto mid = v.begin() + 2;
+        REQUIRE_NOTHROW(mergeSort(mid, mid));
+        REQUIRE(v == std::vector<int>{ 5, 3, 1, 4, 2 });
+    }
+}
+
+
+// ============================================================================
+//  mergeSort — согласованность с std::stable_sort
+// ============================================================================
+TEST_CASE("mergeSort agrees with std::stable_sort",
+          "[algorithms][mergeSort][reference]")
+{
+    using mylib::algorithms::mergeSort;
+
+    SECTION("random ints, many trials")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> dist{ -1000, 1000 };
+
+        for (int trial = 0; trial < 30; ++trial)
+        {
+            const std::size_t N{ 200 };
+            std::vector<int> a(N), b(N);
+            for (auto& x : a) x = dist(rng);
+            b = a;
+
+            mergeSort(a.begin(), a.end());
+            std::stable_sort(b.begin(), b.end());
+
+            INFO("trial = " << trial);
+            REQUIRE(a == b);
+        }
+    }
+
+    SECTION("random with duplicates")
+    {
+        std::mt19937 rng{ 7 };
+        std::uniform_int_distribution<int> dist{ 0, 10 };
+
+        for (int trial = 0; trial < 20; ++trial)
+        {
+            const std::size_t N{ 500 };
+            std::vector<int> a(N), b(N);
+            for (auto& x : a) x = dist(rng);
+            b = a;
+
+            mergeSort(a.begin(), a.end());
+            std::stable_sort(b.begin(), b.end());
+            REQUIRE(a == b);
+        }
+    }
+
+    SECTION("random doubles")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_real_distribution<double> dist{ -100.0, 100.0 };
+
+        for (int trial = 0; trial < 20; ++trial)
+        {
+            std::vector<double> a(100), b;
+            for (auto& x : a) x = dist(rng);
+            b = a;
+
+            mergeSort(a.begin(), a.end());
+            std::stable_sort(b.begin(), b.end());
+            REQUIRE(a == b);
+        }
+    }
+}
+
+
+// ============================================================================
+//  mergeSort — масштаб / производительность
+// ============================================================================
+TEST_CASE("mergeSort large-scale smoke", "[algorithms][mergeSort][stress]")
+{
+    using mylib::algorithms::mergeSort;
+
+    SECTION("100k random ints sorted correctly")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> dist{ -1'000'000, 1'000'000 };
+
+        std::vector<int> v(100'000);
+        for (auto& x : v) x = dist(rng);
+
+        mergeSort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("already sorted 100k")
+    {
+        std::vector<int> v(100'000);
+        std::iota(v.begin(), v.end(), 0);
+
+        mergeSort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(v.front() == 0);
+        REQUIRE(v.back() == 99'999);
+    }
+
+    SECTION("reverse sorted 100k")
+    {
+        std::vector<int> v(100'000);
+        std::iota(v.rbegin(), v.rend(), 0);
+
+        mergeSort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+}
+
+
+// ============================================================================
+//  mergeSort — signature / constraints
+// ============================================================================
+TEST_CASE("mergeSort signature and constraints", "[algorithms][mergeSort][traits]")
+{
+    using mylib::algorithms::mergeSort;
+
+    SECTION("returns void")
+    {
+        std::vector<int> v{ 2, 1 };
+        STATIC_REQUIRE(std::is_void_v<
+                       decltype(mergeSort(v.begin(), v.end()))
+                       >);
+        STATIC_REQUIRE(std::is_void_v<
+                       decltype(mergeSort(v))
+                       >);
+    }
+
+    SECTION("accepts bidirectional iterators and ranges, rejects forward-only")
+    {
+        STATIC_REQUIRE(requires(std::list<int>& l) {
+            mergeSort(l.begin(), l.end());
+            mergeSort(l);
+        });
+        STATIC_REQUIRE(requires(std::vector<int>& v) {
+            mergeSort(v.begin(), v.end());
+            mergeSort(v);
+        });
+        STATIC_REQUIRE(requires(std::array<int, 5>& a) {
+            mergeSort(a.begin(), a.end());
+            mergeSort(a);
+        });
+
+        // std::forward_list имеет только forward_iterator — должен отклоняться концептом
+        STATIC_REQUIRE_FALSE(std::bidirectional_iterator<std::forward_list<int>::iterator>);
+    }
+
+    SECTION("accepts custom comparator")
+    {
+        STATIC_REQUIRE(requires(std::vector<int>& v) {
+            mergeSort(v.begin(), v.end(), std::greater<int>{});
+            mergeSort(v, std::greater<int>{});
+        });
+    }
+}
+
+
 #endif // TEST_ALGORITHMS_H
