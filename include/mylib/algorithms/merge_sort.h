@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <iterator>
 #include <ranges>
+#include <utility>
 
 #include "mylib/algorithms/insertion_sort.h"
 #include "mylib/core/structs.h"
@@ -14,18 +15,27 @@
 namespace mylib::algorithms
 {
 
-namespace
+namespace detail
 {
 
 template<typename ITv, typename ITs, typename COMPARATOR>
-void merge(ITv vec, ITs begin, ITs middle, ITs end, COMPARATOR comp)
+void merge(ITv vec, ITs begin, ITs middle, ITs end, const COMPARATOR& comp)
 {
     ITs stopMiddle{ middle };
     while(begin != stopMiddle || middle != end)
     {
         bool useRight{ (begin == stopMiddle) || ((middle != end) &&
                                             (comp(*middle, *begin))) };
-        *vec = *((useRight ? middle : begin)++);
+        if(useRight)
+        {
+            *vec = std::move(*middle);
+            ++middle;
+        }
+        else
+        {
+            *vec = std::move(*begin);
+            ++begin;
+        }
         ++vec;
     }
 }
