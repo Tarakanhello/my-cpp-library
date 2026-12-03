@@ -2339,4 +2339,778 @@ TEST_CASE("mergeSort signature and constraints", "[algorithms][mergeSort][traits
 }
 
 
+// ============================================================================
+//  KSort — helper types
+// ============================================================================
+namespace
+{
+struct KNonDefault
+{
+    int key;
+    int payload;
+
+    KNonDefault() = delete;
+    KNonDefault(int k, int p) : key(k), payload(p) {}
+};
+
+struct KMoveOnly
+{
+    int key;
+    std::string payload;
+
+    KMoveOnly() = delete;
+    KMoveOnly(int k, std::string p) : key(k), payload(std::move(p)) {}
+
+    KMoveOnly(const KMoveOnly&) = delete;
+    KMoveOnly& operator=(const KMoveOnly&) = delete;
+    KMoveOnly(KMoveOnly&&) noexcept = default;
+    KMoveOnly& operator=(KMoveOnly&&) noexcept = default;
+};
+
+struct KMoveTracker
+{
+    static inline int copies = 0;
+    static inline int moves  = 0;
+
+    int key;
+    std::string payload;
+
+    KMoveTracker(int k, std::string p) : key(k), payload(std::move(p)) {}
+
+    KMoveTracker(const KMoveTracker& o) : key(o.key), payload(o.payload) { ++copies; }
+    KMoveTracker(KMoveTracker&& o) noexcept : key(o.key), payload(std::move(o.payload)) { ++moves; }
+
+    KMoveTracker& operator=(const KMoveTracker& o)
+    {
+        key = o.key;
+        payload = o.payload;
+        ++copies;
+        return *this;
+    }
+    KMoveTracker& operator=(KMoveTracker&& o) noexcept
+    {
+        key = o.key;
+        payload = std::move(o.payload);
+        ++moves;
+        return *this;
+    }
+
+    static void reset() noexcept { copies = 0; moves = 0; }
+};
+}
+
+
+// ============================================================================
+//  KSort iterator range — базовые сценарии
+// ============================================================================
+TEST_CASE("KSort iterator range — basic scenarios",
+          "[algorithms][KSort][iterator]")
+{
+    using mylib::algorithms::KSort;
+
+    SECTION("empty range")
+    {
+        std::vector<int> v;
+        REQUIRE_NOTHROW(KSort(v.begin(), v.end()));
+        REQUIRE(v.empty());
+    }
+
+    SECTION("single element")
+    {
+        std::vector<int> v{ 42 };
+        KSort(v.begin(), v.end());
+        REQUIRE(v == std::vector<int>{ 42 });
+    }
+
+    SECTION("two elements — both orders")
+    {
+        std::vector<int> a{ 2, 1 };
+        KSort(a.begin(), a.end());
+        REQUIRE(a == std::vector<int>{ 1, 2 });
+
+        std::vector<int> b{ 1, 2 };
+        KSort(b.begin(), b.end());
+        REQUIRE(b == std::vector<int>{ 1, 2 });
+    }
+
+    SECTION("three elements")
+    {
+        std::vector<int> v{ 3, 1, 2 };
+        KSort(v.begin(), v.end());
+        REQUIRE(v == std::vector<int>{ 1, 2, 3 });
+    }
+
+    SECTION("already sorted")
+    {
+        std::vector<int> v{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+        KSort(v.begin(), v.end());
+        REQUIRE(v == std::vector<int>{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 });
+    }
+
+    SECTION("reverse sorted")
+    {
+        std::vector<int> v{ 10, 9, 8, 7, 6, 5, 4, 3, 2, 1 };
+        KSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("random permutation")
+    {
+        std::vector<int> v{ 5, 2, 8, 1, 9, 3, 7, 4, 6 };
+        KSort(v.begin(), v.end());
+        REQUIRE(v == std::vector<int>{ 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+    }
+
+    SECTION("with duplicates")
+    {
+        std::vector<int> v{ 3, 1, 2, 3, 1, 2, 1 };
+        KSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(std::count(v.begin(), v.end(), 1) == 3);
+        REQUIRE(std::count(v.begin(), v.end(), 2) == 2);
+        REQUIRE(std::count(v.begin(), v.end(), 3) == 2);
+    }
+
+    SECTION("all identical")
+    {
+        std::vector<int> v{ 7, 7, 7, 7, 7 };
+        KSort(v.begin(), v.end());
+        for (int x : v) REQUIRE(x == 7);
+    }
+
+    SECTION("all zeros")
+    {
+        std::vector<int> v{ 0, 0, 0, 0 };
+        KSort(v.begin(), v.end());
+        for (int x : v) REQUIRE(x == 0);
+    }
+
+    SECTION("large keys")
+    {
+        std::vector<int> v{ 1'000'000, 500'000, 999'999 };
+        KSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("subrange sorting — outside untouched")
+    {
+        std::vector<int> v{ 99, 3, 1, 2, 88 };
+        KSort(v.begin() + 1, v.begin() + 4);
+        REQUIRE(v[0] == 99);
+        REQUIRE(v[4] == 88);
+        REQUIRE(v[1] == 1);
+        REQUIRE(v[2] == 2);
+        REQUIRE(v[3] == 3);
+    }
+}
+
+
+// ============================================================================
+//  KSort — стабильность
+// ============================================================================
+TEST_CASE("KSort is stable", "[algorithms][KSort][stability]")
+{
+    using mylib::algorithms::KSort;
+
+    SECTION("small range: same key keeps original order")
+    {
+        std::vector<Tagged> v{
+            { 1, 0 }, { 2, 1 }, { 1, 2 }, { 2, 3 }, { 1, 4 }, { 2, 5 }
+        };
+        auto byKey = [](const Tagged& t) { return t.key; };
+        KSort(v.begin(), v.end(), byKey);
+
+        for (size_t i = 1; i < v.size(); ++i)
+            REQUIRE(v[i - 1].key <= v[i].key);
+
+        std::vector<int> ones, twos;
+        for (const auto& t : v)
+        {
+            if (t.key == 1) ones.push_back(t.id);
+            else            twos.push_back(t.id);
+        }
+        REQUIRE(ones == std::vector<int>{ 0, 2, 4 });
+        REQUIRE(twos == std::vector<int>{ 1, 3, 5 });
+    }
+
+    SECTION("large range with duplicates — matches std::stable_sort")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> key{ 0, 5 };
+
+        std::vector<Tagged> src;
+        for (int id = 0; id < 200; ++id)
+            src.push_back({ key(rng), id });
+
+        auto byKey = [](const Tagged& t) { return t.key; };
+        auto a = src, b = src;
+        KSort(a.begin(), a.end(), byKey);
+        std::stable_sort(b.begin(), b.end());
+
+        REQUIRE(a.size() == b.size());
+        for (size_t i = 0; i < a.size(); ++i)
+        {
+            INFO("i = " << i);
+            REQUIRE(a[i].key == b[i].key);
+            REQUIRE(a[i].id  == b[i].id);
+        }
+    }
+}
+
+
+// ============================================================================
+//  KSort — обработка ошибок
+// ============================================================================
+TEST_CASE("KSort error handling", "[algorithms][KSort][errors]")
+{
+    using mylib::algorithms::KSort;
+
+    SECTION("negative key with auto-detect -> invalid_argument")
+    {
+        std::vector<int> v{ 1, -1, 2 };
+        REQUIRE_THROWS_AS(
+            KSort(v.begin(), v.end()),
+            std::invalid_argument);
+    }
+
+    SECTION("all negative with auto-detect -> invalid_argument")
+    {
+        std::vector<int> v{ -1, -2, -3 };
+        REQUIRE_THROWS_AS(
+            KSort(v.begin(), v.end()),
+            std::invalid_argument);
+    }
+
+    SECTION("negative key with explicit maxKey -> out_of_range")
+    {
+        std::vector<int> v{ 1, -1, 2 };
+        REQUIRE_THROWS_AS(
+            KSort(v.begin(), v.end(), std::identity{}, 5),
+            std::out_of_range);
+    }
+
+    SECTION("key exceeds maxKey -> out_of_range")
+    {
+        std::vector<int> v{ 3, 10, 2 };
+        REQUIRE_THROWS_AS(
+            KSort(v.begin(), v.end(), std::identity{}, 5),
+            std::out_of_range);
+    }
+
+    SECTION("maxKey = 0, only zero keys -> ok")
+    {
+        std::vector<int> v{ 0, 0, 0 };
+        REQUIRE_NOTHROW(KSort(v.begin(), v.end(), std::identity{}, 0));
+    }
+
+    SECTION("maxKey = 0, non-zero key -> out_of_range")
+    {
+        std::vector<int> v{ 0, 1 };
+        REQUIRE_THROWS_AS(
+            KSort(v.begin(), v.end(), std::identity{}, 0),
+            std::out_of_range);
+    }
+
+    SECTION("empty range never throws")
+    {
+        std::vector<int> v;
+        REQUIRE_NOTHROW(KSort(v.begin(), v.end()));
+        REQUIRE_NOTHROW(KSort(v.begin(), v.end(), std::identity{}, 0));
+        REQUIRE_NOTHROW(KSort(v.begin(), v.end(), std::identity{}, std::nullopt));
+    }
+}
+
+
+// ============================================================================
+//  KSort — параметр maxKey
+// ============================================================================
+TEST_CASE("KSort with explicit maxKey", "[algorithms][KSort][maxKey]")
+{
+    using mylib::algorithms::KSort;
+
+    SECTION("explicit maxKey matches actual max")
+    {
+        std::vector<int> v{ 3, 1, 2 };
+        KSort(v.begin(), v.end(), std::identity{}, 3);
+        REQUIRE(v == std::vector<int>{ 1, 2, 3 });
+    }
+
+    SECTION("maxKey larger than actual max")
+    {
+        std::vector<int> v{ 2, 1, 3 };
+        KSort(v.begin(), v.end(), std::identity{}, 100);
+        REQUIRE(v == std::vector<int>{ 1, 2, 3 });
+    }
+
+    SECTION("maxKey with all values used")
+    {
+        std::vector<int> v{ 0, 1, 2, 3 };
+        KSort(v.begin(), v.end(), std::identity{}, 3);
+        REQUIRE(v == std::vector<int>{ 0, 1, 2, 3 });
+    }
+
+    SECTION("maxKey as std::size_t")
+    {
+        std::vector<int> v{ 2, 1, 3 };
+        KSort(v.begin(), v.end(), std::identity{}, std::size_t{ 3 });
+        REQUIRE(v == std::vector<int>{ 1, 2, 3 });
+    }
+
+    SECTION("explicit nullopt maxKey")
+    {
+        std::vector<int> v{ 2, 1, 3 };
+        KSort(v.begin(), v.end(), std::identity{}, std::nullopt);
+        REQUIRE(v == std::vector<int>{ 1, 2, 3 });
+    }
+}
+
+
+// ============================================================================
+//  KSort — кастомный key extractor
+// ============================================================================
+TEST_CASE("KSort with custom key extractor", "[algorithms][KSort][keyExtractor]")
+{
+    using mylib::algorithms::KSort;
+
+    SECTION("extract key from struct field")
+    {
+        std::vector<Tagged> v{
+            { 3, 0 }, { 1, 1 }, { 2, 2 }
+        };
+        auto byKey = [](const Tagged& t) { return t.key; };
+        KSort(v.begin(), v.end(), byKey);
+
+        REQUIRE(v[0].key == 1);
+        REQUIRE(v[1].key == 2);
+        REQUIRE(v[2].key == 3);
+    }
+
+    SECTION("stability preserved with custom extractor")
+    {
+        std::vector<Tagged> v{
+            { 2, 0 }, { 1, 1 }, { 2, 2 }, { 1, 3 }
+        };
+        auto byKey = [](const Tagged& t) { return t.key; };
+        KSort(v.begin(), v.end(), byKey);
+
+        REQUIRE(v[0].key == 1);
+        REQUIRE(v[0].id == 1);
+        REQUIRE(v[1].key == 1);
+        REQUIRE(v[1].id == 3);
+        REQUIRE(v[2].key == 2);
+        REQUIRE(v[2].id == 0);
+        REQUIRE(v[3].key == 2);
+        REQUIRE(v[3].id == 2);
+    }
+
+    SECTION("lambda with capture")
+    {
+        std::vector<Tagged> v{
+            { 3, 0 }, { 1, 1 }, { 2, 2 }
+        };
+        int offset = 10;
+        auto byKeyPlusOffset = [offset](const Tagged& t) { return t.key + offset; };
+        KSort(v.begin(), v.end(), byKeyPlusOffset);
+        REQUIRE(v[0].key == 1);
+        REQUIRE(v[1].key == 2);
+        REQUIRE(v[2].key == 3);
+    }
+
+    SECTION("uint32_t keys")
+    {
+        std::vector<uint32_t> v{ 5, 2, 8, 1, 3 };
+        KSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("size_t keys")
+    {
+        std::vector<size_t> v{ 5, 2, 8, 1, 3 };
+        KSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+}
+
+
+// ============================================================================
+//  KSort — разные контейнеры и итераторы
+// ============================================================================
+TEST_CASE("KSort with different containers and iterators",
+          "[algorithms][KSort][containers]")
+{
+    using mylib::algorithms::KSort;
+
+    SECTION("std::array")
+    {
+        std::array<int, 5> arr{ 3, 1, 4, 1, 5 };
+        KSort(arr.begin(), arr.end());
+        REQUIRE(std::is_sorted(arr.begin(), arr.end()));
+    }
+
+    SECTION("std::list (bidirectional)")
+    {
+        std::list<int> l{ 5, 2, 8, 1, 9, 3, 7, 4, 6 };
+        KSort(l.begin(), l.end());
+        REQUIRE(std::is_sorted(l.begin(), l.end()));
+    }
+
+    SECTION("std::forward_list (forward)")
+    {
+        std::forward_list<int> fl{ 5, 2, 8, 1, 9, 3, 7, 4, 6 };
+        KSort(fl.begin(), fl.end());
+        REQUIRE(std::is_sorted(fl.begin(), fl.end()));
+    }
+
+    SECTION("std::forward_list with duplicates")
+    {
+        std::forward_list<int> fl{ 3, 1, 3, 5, 3, 2, 3, 4 };
+        KSort(fl.begin(), fl.end());
+        REQUIRE(std::is_sorted(fl.begin(), fl.end()));
+    }
+
+    SECTION("std::string characters")
+    {
+        std::string s{ "dbca" };
+        KSort(s.begin(), s.end());
+        REQUIRE(s == "abcd");
+    }
+
+    SECTION("mylib::Vector")
+    {
+        mylib::Vector<int> v{ 4, 1, 3, 2 };
+        KSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+}
+
+
+// ============================================================================
+//  KSort — типы (non-default-constructible, move-only)
+// ============================================================================
+TEST_CASE("KSort works with non-default-constructible and move-only types",
+          "[algorithms][KSort][types]")
+{
+    using mylib::algorithms::KSort;
+
+    SECTION("non-default-constructible (uninitialized memory required)")
+    {
+        std::vector<KNonDefault> v;
+        v.emplace_back(3, 100);
+        v.emplace_back(1, 200);
+        v.emplace_back(2, 300);
+
+        KSort(v.begin(), v.end(), [](const KNonDefault& x) { return x.key; });
+
+        REQUIRE(v[0].key == 1);
+        REQUIRE(v[0].payload == 200);
+        REQUIRE(v[1].key == 2);
+        REQUIRE(v[1].payload == 300);
+        REQUIRE(v[2].key == 3);
+        REQUIRE(v[2].payload == 100);
+    }
+
+    SECTION("move-only type")
+    {
+        std::vector<KMoveOnly> v;
+        v.emplace_back(2, "two");
+        v.emplace_back(1, "one");
+        v.emplace_back(3, "three");
+
+        KSort(v.begin(), v.end(), [](const KMoveOnly& x) { return x.key; });
+
+        REQUIRE(v[0].key == 1);
+        REQUIRE(v[0].payload == "one");
+        REQUIRE(v[1].key == 2);
+        REQUIRE(v[1].payload == "two");
+        REQUIRE(v[2].key == 3);
+        REQUIRE(v[2].payload == "three");
+    }
+}
+
+
+// ============================================================================
+//  KSort — move semantics
+// ============================================================================
+TEST_CASE("KSort — move semantics for heavy types",
+          "[algorithms][KSort][move]")
+{
+    using mylib::algorithms::KSort;
+
+    SECTION("moves used, not copies")
+    {
+        std::vector<KMoveTracker> v;
+        for (int i = 0; i < 40; ++i)
+            v.emplace_back(40 - i, "payload_" + std::to_string(40 - i));
+
+        KMoveTracker::reset();
+        KSort(v.begin(), v.end(), [](const KMoveTracker& t) { return t.key; });
+
+        INFO("copies = " << KMoveTracker::copies
+                         << ", moves = " << KMoveTracker::moves);
+        REQUIRE(KMoveTracker::moves > 0);
+        REQUIRE(KMoveTracker::moves > KMoveTracker::copies);
+
+        for (size_t i = 1; i < v.size(); ++i)
+            REQUIRE(v[i - 1].key <= v[i].key);
+    }
+}
+
+
+// ============================================================================
+//  KSort — согласованность со std::stable_sort
+// ============================================================================
+TEST_CASE("KSort agrees with std::stable_sort",
+          "[algorithms][KSort][reference]")
+{
+    using mylib::algorithms::KSort;
+
+    SECTION("random ints")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> dist{ 0, 100 };
+
+        for (int trial = 0; trial < 20; ++trial)
+        {
+            std::vector<int> a(100), b;
+            for (auto& x : a) x = dist(rng);
+            b = a;
+
+            KSort(a.begin(), a.end());
+            std::stable_sort(b.begin(), b.end());
+
+            INFO("trial = " << trial);
+            REQUIRE(a == b);
+        }
+    }
+
+    SECTION("tagged elements with keys — full stability match")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> key{ 0, 10 };
+
+        std::vector<Tagged> src;
+        for (int id = 0; id < 100; ++id)
+            src.push_back({ key(rng), id });
+
+        auto byKey = [](const Tagged& t) { return t.key; };
+        auto a = src, b = src;
+        KSort(a.begin(), a.end(), byKey);
+        std::stable_sort(b.begin(), b.end());
+
+        REQUIRE(a.size() == b.size());
+        for (size_t i = 0; i < a.size(); ++i)
+        {
+            INFO("i = " << i);
+            REQUIRE(a[i].key == b[i].key);
+            REQUIRE(a[i].id  == b[i].id);
+        }
+    }
+}
+
+
+// ============================================================================
+//  KSort — масштаб
+// ============================================================================
+TEST_CASE("KSort large-scale smoke", "[algorithms][KSort][stress]")
+{
+    using mylib::algorithms::KSort;
+
+    SECTION("100k random ints")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> dist{ 0, 1000 };
+
+        std::vector<int> v(100'000);
+        for (auto& x : v) x = dist(rng);
+
+        KSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("100k all equal")
+    {
+        std::vector<int> v(100'000, 42);
+        KSort(v.begin(), v.end());
+        for (int x : v) REQUIRE(x == 42);
+    }
+
+    SECTION("100k shuffled sequential")
+    {
+        std::vector<int> v(100'000);
+        std::iota(v.begin(), v.end(), 0);
+        std::shuffle(v.begin(), v.end(), std::mt19937{ 42 });
+
+        KSort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(v.front() == 0);
+        REQUIRE(v.back() == 99'999);
+    }
+}
+
+
+// ============================================================================
+//  KSort — container overload
+// ============================================================================
+TEST_CASE("KSort container overload — basic scenarios",
+          "[algorithms][KSort][container]")
+{
+    using mylib::algorithms::KSort;
+
+    SECTION("empty container")
+    {
+        std::vector<int> v;
+        REQUIRE_NOTHROW(KSort(v));
+        REQUIRE(v.empty());
+    }
+
+    SECTION("single element")
+    {
+        std::vector<int> v{ 42 };
+        KSort(v);
+        REQUIRE(v == std::vector<int>{ 42 });
+    }
+
+    SECTION("random")
+    {
+        std::vector<int> v{ 3, 1, 4, 1, 5, 9, 2, 6 };
+        KSort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("with key extractor")
+    {
+        std::vector<Tagged> v{
+            { 3, 0 }, { 1, 1 }, { 2, 2 }, { 1, 3 }
+        };
+        KSort(v, [](const Tagged& t) { return t.key; });
+        REQUIRE(v[0].key == 1);
+        REQUIRE(v[0].id == 1);
+        REQUIRE(v[1].key == 1);
+        REQUIRE(v[1].id == 3);
+        REQUIRE(v[2].key == 2);
+        REQUIRE(v[3].key == 3);
+    }
+
+    SECTION("with maxKey")
+    {
+        std::vector<int> v{ 3, 1, 2 };
+        KSort(v, std::identity{}, 3);
+        REQUIRE(v == std::vector<int>{ 1, 2, 3 });
+    }
+
+    SECTION("with explicit nullopt maxKey")
+    {
+        std::vector<int> v{ 3, 1, 2 };
+        KSort(v, std::identity{}, std::nullopt);
+        REQUIRE(v == std::vector<int>{ 1, 2, 3 });
+    }
+
+    SECTION("std::list")
+    {
+        std::list<int> l{ 5, 3, 1, 4, 2 };
+        KSort(l);
+        REQUIRE(std::is_sorted(l.begin(), l.end()));
+    }
+
+    SECTION("std::array")
+    {
+        std::array<int, 5> arr{ 3, 1, 4, 1, 5 };
+        KSort(arr);
+        REQUIRE(std::is_sorted(arr.begin(), arr.end()));
+    }
+
+    SECTION("std::forward_list")
+    {
+        std::forward_list<int> fl{ 5, 3, 1, 4, 2 };
+        KSort(fl);
+        REQUIRE(std::is_sorted(fl.begin(), fl.end()));
+    }
+
+    SECTION("container overload throws on negative key (auto-detect)")
+    {
+        std::vector<int> v{ 1, -1, 2 };
+        REQUIRE_THROWS_AS(KSort(v), std::invalid_argument);
+    }
+
+    SECTION("container overload throws on key exceeds maxKey")
+    {
+        std::vector<int> v{ 3, 10, 2 };
+        REQUIRE_THROWS_AS(KSort(v, std::identity{}, 5), std::out_of_range);
+    }
+
+    SECTION("container overload agrees with iterator overload")
+    {
+        std::mt19937 rng{ 7 };
+        std::uniform_int_distribution<int> dist{ 0, 100 };
+
+        std::vector<int> viaIter(100);
+        for (auto& x : viaIter) x = dist(rng);
+        auto viaContainer = viaIter;
+
+        KSort(viaIter.begin(), viaIter.end());
+        KSort(viaContainer);
+
+        REQUIRE(viaIter == viaContainer);
+    }
+}
+
+
+// ============================================================================
+//  KSort — signature и constraints
+// ============================================================================
+TEST_CASE("KSort signature and constraints",
+          "[algorithms][KSort][traits]")
+{
+    using mylib::algorithms::KSort;
+
+    SECTION("returns void")
+    {
+        std::vector<int> v{ 2, 1 };
+        STATIC_REQUIRE(std::is_void_v<
+                       decltype(KSort(v.begin(), v.end()))
+                       >);
+        STATIC_REQUIRE(std::is_void_v<
+                       decltype(KSort(v))
+                       >);
+    }
+
+    SECTION("accepts forward iterators")
+    {
+        STATIC_REQUIRE(requires(std::forward_list<int>& fl) {
+            KSort(fl.begin(), fl.end());
+        });
+        STATIC_REQUIRE(requires(std::vector<int>& v) {
+            KSort(v.begin(), v.end());
+        });
+        STATIC_REQUIRE(requires(std::list<int>& l) {
+            KSort(l.begin(), l.end());
+        });
+    }
+
+    SECTION("accepts custom key extractor")
+    {
+        STATIC_REQUIRE(requires(std::vector<int>& v) {
+            KSort(v.begin(), v.end(), std::identity{});
+            KSort(v, std::identity{});
+        });
+    }
+
+    SECTION("accepts maxKey")
+    {
+        STATIC_REQUIRE(requires(std::vector<int>& v) {
+            KSort(v.begin(), v.end(), std::identity{}, std::size_t{ 10 });
+            KSort(v, std::identity{}, std::size_t{ 10 });
+        });
+    }
+
+    SECTION("accepts explicit nullopt")
+    {
+        STATIC_REQUIRE(requires(std::vector<int>& v) {
+            KSort(v.begin(), v.end(), std::identity{}, std::nullopt);
+            KSort(v, std::identity{}, std::nullopt);
+        });
+    }
+}
+
+
 #endif // TEST_ALGORITHMS_H
