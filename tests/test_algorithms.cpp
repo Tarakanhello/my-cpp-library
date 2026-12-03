@@ -671,7 +671,7 @@ TEST_CASE("insertSort — raw-array and iterator overloads agree",
 // ============================================================================
 TEST_CASE("pickPivot basic invariants", "[algorithms][pickPivot]")
 {
-    using mylib::algorithms::pickPivot;
+    using mylib::algorithms::detail::pickPivot;
 
     SECTION("single element -> returns begin")
     {
@@ -808,7 +808,7 @@ TEST_CASE("pickPivot basic invariants", "[algorithms][pickPivot]")
 TEST_CASE("pickPivot — median of three avoids extremes",
           "[algorithms][pickPivot][statistics]")
 {
-    using mylib::algorithms::pickPivot;
+    using mylib::algorithms::detail::pickPivot;
 
     SECTION("large sorted range: pivot is rarely the absolute min or max")
     {
@@ -848,7 +848,7 @@ TEST_CASE("partition basic behavior", "[algorithms][partition]")
         std::vector<int> v{ 1, 2, 3, 4, 5, 6, 7, 8 };
         auto isEven = [](int x) { return x % 2 == 0; };
 
-        auto pivot = alg::partition(v.begin(), v.end(), isEven);
+        auto pivot = alg::detail::partition(v.begin(), v.end(), isEven);
 
         REQUIRE(std::all_of(v.begin(), pivot, isEven));
         REQUIRE(std::none_of(pivot, v.end(), isEven));
@@ -861,7 +861,7 @@ TEST_CASE("partition basic behavior", "[algorithms][partition]")
     {
         std::vector<int> v{ 2, 4, 6, 8 };
         auto isEven = [](int x) { return x % 2 == 0; };
-        auto pivot = alg::partition(v.begin(), v.end(), isEven);
+        auto pivot = alg::detail::partition(v.begin(), v.end(), isEven);
         REQUIRE(pivot == v.end());
         REQUIRE(std::all_of(v.begin(), v.end(), isEven));
     }
@@ -870,7 +870,7 @@ TEST_CASE("partition basic behavior", "[algorithms][partition]")
     {
         std::vector<int> v{ 1, 3, 5, 7 };
         auto isEven = [](int x) { return x % 2 == 0; };
-        auto pivot = alg::partition(v.begin(), v.end(), isEven);
+        auto pivot = alg::detail::partition(v.begin(), v.end(), isEven);
         REQUIRE(pivot == v.begin());
         REQUIRE(std::none_of(v.begin(), v.end(), isEven));
     }
@@ -879,7 +879,7 @@ TEST_CASE("partition basic behavior", "[algorithms][partition]")
     {
         std::vector<int> v;
         auto pred = [](int) { return true; };
-        auto pivot = alg::partition(v.begin(), v.end(), pred);
+        auto pivot = alg::detail::partition(v.begin(), v.end(), pred);
         REQUIRE(pivot == v.begin());
         REQUIRE(pivot == v.end());
     }
@@ -887,7 +887,7 @@ TEST_CASE("partition basic behavior", "[algorithms][partition]")
     SECTION("single element satisfying predicate -> end")
     {
         std::vector<int> v{ 42 };
-        auto pivot = alg::partition(v.begin(), v.end(), [](int x) { return x > 0; });
+        auto pivot = alg::detail::partition(v.begin(), v.end(), [](int x) { return x > 0; });
         REQUIRE(pivot == v.end());
         REQUIRE(v[0] == 42);
     }
@@ -895,7 +895,7 @@ TEST_CASE("partition basic behavior", "[algorithms][partition]")
     SECTION("single element not satisfying predicate -> begin")
     {
         std::vector<int> v{ -1 };
-        auto pivot = alg::partition(v.begin(), v.end(), [](int x) { return x > 0; });
+        auto pivot = alg::detail::partition(v.begin(), v.end(), [](int x) { return x > 0; });
         REQUIRE(pivot == v.begin());
         REQUIRE(v[0] == -1);
     }
@@ -906,7 +906,7 @@ TEST_CASE("partition basic behavior", "[algorithms][partition]")
         auto original = v;
         std::sort(original.begin(), original.end());
 
-        alg::partition(v.begin(), v.end(), [](int x) { return x % 2 == 0; });
+        alg::detail::partition(v.begin(), v.end(), [](int x) { return x % 2 == 0; });
 
         std::sort(v.begin(), v.end());
         REQUIRE(v == original);
@@ -916,7 +916,7 @@ TEST_CASE("partition basic behavior", "[algorithms][partition]")
     {
         std::vector<int> v{ 1, 2, 3, 4 };
         int calls = 0;
-        alg::partition(v.begin(), v.end(), [&calls](int x) {
+        alg::detail::partition(v.begin(), v.end(), [&calls](int x) {
             ++calls;
             return x % 2 == 0;
         });
@@ -939,7 +939,7 @@ TEST_CASE("partition with forward iterators", "[algorithms][partition][forward]"
 
         // partition возвращает итератор; в forward_list нет "мгновенного"
         // std::is_partitioned-теста, но можем перебрать.
-        auto pivot = alg::partition(fl.begin(), fl.end(), pred);
+        auto pivot = alg::detail::partition(fl.begin(), fl.end(), pred);
 
         // До pivot — все true
         for (auto it = fl.begin(); it != pivot; ++it)
@@ -955,7 +955,7 @@ TEST_CASE("partition with forward iterators", "[algorithms][partition][forward]"
         std::vector<int> original{ fl.begin(), fl.end() };
         std::sort(original.begin(), original.end());
 
-        alg::partition(fl.begin(), fl.end(), [](int x) { return x % 2 == 0; });
+        alg::detail::partition(fl.begin(), fl.end(), [](int x) { return x % 2 == 0; });
 
         std::vector<int> after{ fl.begin(), fl.end() };
         std::sort(after.begin(), after.end());
@@ -975,7 +975,7 @@ TEST_CASE("partition with bidirectional iterators", "[algorithms][partition][bid
     {
         std::list<int> l{ 1, 2, 3, 4, 5, 6, 7, 8 };
         auto pred = [](int x) { return x % 2 == 0; };
-        auto pivot = alg::partition(l.begin(), l.end(), pred);
+        auto pivot = alg::detail::partition(l.begin(), l.end(), pred);
 
         for (auto it = l.begin(); it != pivot; ++it)
             REQUIRE(pred(*it));
@@ -987,7 +987,7 @@ TEST_CASE("partition with bidirectional iterators", "[algorithms][partition][bid
     {
         std::vector<int> v{ 3, 1, 4, 1, 5, 9, 2, 6 };
         auto isSmall = [](int x) { return x < 5; };
-        alg::partition(v.begin(), v.end(), isSmall);
+        alg::detail::partition(v.begin(), v.end(), isSmall);
         REQUIRE(std::is_partitioned(v.begin(), v.end(), isSmall));
     }
 }
@@ -1012,7 +1012,7 @@ TEST_CASE("partition agrees with std::partition invariant",
             for (auto& x : v) x = dist(rng);
 
             auto pred = [](int x) { return x < 0; };
-            auto pivot = alg::partition(v.begin(), v.end(), pred);
+            auto pivot = alg::detail::partition(v.begin(), v.end(), pred);
 
             INFO("trial = " << trial);
             REQUIRE(std::all_of(v.begin(), pivot, pred));
@@ -1026,7 +1026,7 @@ TEST_CASE("partition agrees with std::partition invariant",
         auto v2 = v1;
         auto pred = [](int x) { return x % 2 == 0; };
 
-        alg::partition(v1.begin(), v1.end(), pred);
+        alg::detail::partition(v1.begin(), v1.end(), pred);
         std::partition(v2.begin(), v2.end(), pred);
 
         // Раскладка по группам одинаковая, порядок внутри — нет.
@@ -1041,7 +1041,7 @@ TEST_CASE("partition agrees with std::partition invariant",
 // ============================================================================
 TEST_CASE("partition3 basic three-way split", "[algorithms][partition3]")
 {
-    using mylib::algorithms::partition3;
+    using mylib::algorithms::detail::partition3;
 
     SECTION("distinct values split into 3 zones correctly")
     {
@@ -1153,7 +1153,7 @@ TEST_CASE("partition3 basic three-way split", "[algorithms][partition3]")
 // ============================================================================
 TEST_CASE("partition3 with forward iterators", "[algorithms][partition3][forward]")
 {
-    using mylib::algorithms::partition3;
+    using mylib::algorithms::detail::partition3;
 
     SECTION("std::forward_list")
     {
@@ -1189,7 +1189,7 @@ TEST_CASE("partition3 with forward iterators", "[algorithms][partition3][forward
 // ============================================================================
 TEST_CASE("partition3 with custom comparator", "[algorithms][partition3]")
 {
-    using mylib::algorithms::partition3;
+    using mylib::algorithms::detail::partition3;
 
     SECTION("descending order")
     {
@@ -1225,7 +1225,7 @@ TEST_CASE("partition3 with custom comparator", "[algorithms][partition3]")
 TEST_CASE("partition3 enables quicksort-like recursion",
           "[algorithms][partition3][integration]")
 {
-    using mylib::algorithms::partition3;
+    using mylib::algorithms::detail::partition3;
 
     // Простая quicksort на partition3: pivot zone уже на месте.
     std::function<void(std::vector<int>::iterator, std::vector<int>::iterator)>

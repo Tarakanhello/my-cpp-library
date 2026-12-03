@@ -12,6 +12,9 @@
 namespace mylib::algorithms
 {
 
+namespace detail
+{
+
 /**
  * @brief Selects an iterator to a pivot element using the "Median of Three" strategy.
  *
@@ -232,7 +235,7 @@ std::pair<IT, IT> partition3(IT begin, IT end, const COMPARATOR& comp = COMPARAT
         std::iter_swap(begin, pickPivot(begin, end, comp));
 
         auto nextBegin = std::next(begin);
-        leftBound = ::mylib::algorithms::partition(nextBegin, end,
+        leftBound = ::mylib::algorithms::detail::partition(nextBegin, end,
                                                    [&begin, &comp](const auto& value)
                                                    {
                                                        return comp(value, *begin);
@@ -248,34 +251,37 @@ std::pair<IT, IT> partition3(IT begin, IT end, const COMPARATOR& comp = COMPARAT
             std::iter_swap(begin, leftBound);
         }
 
-        rightBound = ::mylib::algorithms::partition(leftBound, end,
-                                                   [&leftBound, &comp](const auto& value)
-                                                   {
-                                                       return !comp(*leftBound, value);
-                                                   });
+        rightBound = ::mylib::algorithms::detail::partition(leftBound, end,
+                                                    [&leftBound, &comp](const auto& value)
+                                                    {
+                                                        return !comp(*leftBound, value);
+                                                    });
     }
     else
     {
         auto pivot{ *pickPivot(begin, end, comp) };
 
         // [begin, leftBound) — элементы < pivot
-        leftBound = ::mylib::algorithms::partition(begin, end,
-                                   [&pivot, &comp](const auto& value)
-                                   {
-                                       return comp(value, pivot);
-                                   });
+        leftBound = ::mylib::algorithms::detail::partition(begin, end,
+                                                   [&pivot, &comp](const auto& value)
+                                                   {
+                                                       return comp(value, pivot);
+                                                   });
         // [leftBound, rightBound) — элементы == pivot
         // [rightBound, end)       — элементы > pivot
-        rightBound = ::mylib::algorithms::partition(leftBound, end,
-                                   [&pivot, &comp](const auto& value)
-                                   {
-                                       return !comp(pivot, value);
-                                   });
+        rightBound = ::mylib::algorithms::detail::partition(leftBound, end,
+                                                    [&pivot, &comp](const auto& value)
+                                                    {
+                                                        return !comp(pivot, value);
+                                                    });
 
     }
 
     return { leftBound, rightBound };
 }
+
+} // end namespace detail
+
 
 
 
@@ -288,7 +294,7 @@ std::pair<IT, IT> partition3(IT begin, IT end, const COMPARATOR& comp = COMPARAT
  * - For bidirectional iterators (e.g., std::list), it recursively partitions and
  *   recurses into the smaller side, guaranteeing O(log N) stack depth.
  *
- * The three-way partition (see partition3) ensures that elements equal to the pivot
+ * The three-way detail::partition (see detail::partition3) ensures that elements equal to the pivot
  * are placed in their final position and excluded from further recursion. This
  * prevents O(N^2) degradation on inputs with many duplicate keys.
  *
@@ -329,7 +335,7 @@ void quickSort(IT begin, IT end, const COMPARATOR& comp = COMPARATOR())
             }
         }
 
-        auto [leftBorder, rightBorder] { partition3(begin, end, comp) };
+        auto [leftBorder, rightBorder] { detail::partition3(begin, end, comp) };
 
         auto leftSize { std::distance(begin, leftBorder) };
         auto rightSize{ std::distance(rightBorder, end ) };
