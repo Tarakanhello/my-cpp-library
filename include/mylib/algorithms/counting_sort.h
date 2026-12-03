@@ -19,7 +19,8 @@ namespace mylib::algorithms
     namespace detail
     {
         template<typename T>
-        concept SortableIntegral = std::integral<T> && (!std::same_as<std::remove_cv_t<T>, bool>);
+        concept SortableIntegral = std::integral<std::remove_cvref_t<T>> &&
+                               (!std::same_as<std::remove_cvref_t<T>, bool>);
 
         template<typename Extractor, typename Item>
         concept KeyExtractorFor = std::invocable<const Extractor&, const Item&> &&
@@ -169,7 +170,7 @@ namespace mylib::algorithms
         }
 
         using ValueType = std::iter_value_t<IT>;
-        using KeyType = std::invoke_result_t<const KeyExtractor&, const ValueType&>;
+        using KeyType = std::remove_cvref_t<std::invoke_result_t<const KeyExtractor&, const ValueType&>>;
 
         std::size_t max{};
         std::size_t count{};
