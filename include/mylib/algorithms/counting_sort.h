@@ -134,6 +134,25 @@ namespace mylib::algorithms
 
 
 
+    /**
+     * @brief Sorts a range of elements by integer keys using the stable KSort algorithm.
+     *
+     * Extracts a non-negative integer key from each element using @p keyExtractor and places
+     * elements into their sorted positions using cumulative counts (prefix sums).
+     * Uses uninitialized memory allocation so ValueType does not need to be default-initializable.
+     *
+     * @tparam IT Forward iterator type whose value type satisfies std::movable.
+     * @tparam S Sentinel type for @p IT.
+     * @tparam KeyExtractor Functor type that extracts a non-negative integral key from an element.
+     *
+     * @param begin Iterator to the beginning of the range (inclusive).
+     * @param end Sentinel marking the end of the range (exclusive).
+     * @param keyExtractor Function object extracting the sorting key. Defaults to std::identity.
+     * @param maxKey Optional known upper bound for extracted keys. Defaults to std::nullopt (auto-detect).
+     *
+     * @throws std::invalid_argument If any extracted key is negative (when auto-detecting maxKey).
+     * @throws std::out_of_range If any extracted key is negative or exceeds @p maxKey.
+     */
     template<std::forward_iterator IT,
              std::sentinel_for<IT> S,
              typename KeyExtractor = std::identity>
@@ -150,12 +169,12 @@ namespace mylib::algorithms
         }
 
         using ValueType = std::iter_value_t<IT>;
-        using KeyType = std::invoke_result_t<const keyExtractor&, const ValueType&>;
+        using KeyType = std::invoke_result_t<const KeyExtractor&, const ValueType&>;
 
         std::size_t max{};
         std::size_t count{};
 
-        if(maxKey.hasValue())
+        if(maxKey.has_value())
         {
             max = *maxKey;
             count = static_cast<std::size_t>(std::ranges::distance(begin, end));
@@ -174,7 +193,7 @@ namespace mylib::algorithms
                 }
                 if(max < static_cast<std::size_t>(key))
                 {
-                    max = static_cast<std::size_t>(key)
+                    max = static_cast<std::size_t>(key);
                 }
                 ++count;
             }
@@ -189,7 +208,7 @@ namespace mylib::algorithms
 
         if(maxKey.has_value())
         {
-            for(IT it{ begin }; it !- end; ++it)
+            for(IT it{ begin }; it != end; ++it)
             {
                 const KeyType key{ std::invoke(keyExtractor, *it)};
                 if constexpr(std::signed_integral<KeyType>)
@@ -238,6 +257,30 @@ namespace mylib::algorithms
 
         std::destroy_n(temp, count);
         alloc.deallocate(temp, count);
+    }
+
+
+    /**
+     * @brief Sorts elements in a range container by integer keys using the stable KSort algorithm.
+     *
+     * @tparam Container Forward range container type.
+     * @tparam KeyExtractor Functor type that extracts a non-negative integral key from an element.
+     *
+     * @param container The container whose elements will be sorted in-place.
+     * @param keyExtractor Function object extracting the sorting key. Defaults to std::identity.
+     * @param maxKey Optional known upper bound for extracted keys. Defaults to std::nullopt (auto-detect).
+     *
+     * @throws std::invalid_argument If any extracted key is negative (when auto-detecting maxKey).
+     * @throws std::out_of_range If any extracted key is negative or exceeds @p maxKey.
+     */
+    template<std::ranges::forward_range Container, typename KeyExtractor = std::identity>
+    requires std::movable<std::ranges::range_value_t<Container>> &&
+             detail::KeyExtractorFor<KeyExtractor, std::ranges::range_value_t<Container>>
+    void KSort(Container& container,
+               const KeyExtractor& keyExtractor = {},
+               std::optional<std::size_t> maxKey = std::nullopt)
+    {
+        KSort(std::ranges::begin(container), std::ranges::end(container), keyExtractor, maxKey);
     }
 } // end namespace mylib::algorithms
 
