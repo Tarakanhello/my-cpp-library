@@ -12,7 +12,7 @@ add_executable(unit_tests
     #test_queue.cpp
     #test_bit_operations.cpp
     #test_flag_set.cpp
-    #test_bitset.cpp
+    test_bitset.cpp
     #test_union_find.cpp
     #test_random.cpp
     #test_random_algorithms.cpp
