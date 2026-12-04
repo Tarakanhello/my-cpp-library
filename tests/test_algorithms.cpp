@@ -3903,4 +3903,753 @@ TEST_CASE("multikeyQuicksort signature and constraints",
 
 
 
+// ============================================================================
+//  Block A — Compile-time concept checks
+// ============================================================================
+TEST_CASE("multikeyQuicksort — Bitset/ChunkedArray satisfy C++20 concepts",
+          "[algorithms][multikeyQuicksort][Bitset][ChunkedArray][traits]")
+{
+    using mylib::Bitset;
+    using mylib::ChunkedArray;
+    using mylib::algorithms::detail::NESTED_CONTAINER;
+
+    STATIC_REQUIRE(std::random_access_iterator<Bitset<uint64_t>::const_iterator>);
+    STATIC_REQUIRE(std::random_access_iterator<ChunkedArray<int>::iterator>);
+    STATIC_REQUIRE(std::random_access_iterator<ChunkedArray<int>::const_iterator>);
+
+    STATIC_REQUIRE(NESTED_CONTAINER<std::vector<Bitset<uint64_t>>>);
+    STATIC_REQUIRE(NESTED_CONTAINER<ChunkedArray<std::string>>);
+    STATIC_REQUIRE(NESTED_CONTAINER<std::vector<ChunkedArray<int>>>);
+}
+
+
+// ============================================================================
+//  Helpers
+// ============================================================================
+namespace
+{
+template <typename WORD>
+std::vector<mylib::Bitset<WORD>>
+bitsetsFromStrings(const std::vector<std::string>& strs)
+{
+    std::vector<mylib::Bitset<WORD>> out;
+    out.reserve(strs.size());
+    for (const auto& s : strs) out.emplace_back(s);
+    return out;
+}
+
+template <typename WORD>
+bool bitsetLess(const mylib::Bitset<WORD>& a, const mylib::Bitset<WORD>& b)
+{
+    return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
+}
+
+template <typename WORD>
+std::vector<mylib::Bitset<WORD>>
+makeRandomBitsets(std::mt19937& rng, int count, int maxLen)
+{
+    std::uniform_int_distribution<int> lenDist{ 0, maxLen };
+    std::uniform_int_distribution<int> bitDist{ 0, 1 };
+    std::vector<mylib::Bitset<WORD>> v;
+    v.reserve(count);
+    for (int i = 0; i < count; ++i)
+    {
+        int len = lenDist(rng);
+        if (len == 0)
+        {
+            v.emplace_back();   // size 0
+        }
+        else
+        {
+            std::string s(len, '0');
+            for (auto& c : s) c = bitDist(rng) ? '1' : '0';
+            v.emplace_back(s);
+        }
+    }
+    return v;
+}
+}
+
+
+// ============================================================================
+//  Block B1 — Bitset<uint8_t> word boundaries
+// ============================================================================
+TEST_CASE("multikeyQuicksort — Bitset<uint8_t> word boundaries",
+          "[algorithms][multikeyQuicksort][Bitset][uint8]")
+{
+    using mylib::Bitset;
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("7, 8, 9 bits — word boundary crossings")
+    {
+        auto v = bitsetsFromStrings<uint8_t>({
+            "1000000",    // 7 bits
+            "10000000",   // 8 bits (exactly 1 word)
+            "100000000"   // 9 bits (spans 2 words)
+        });
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), bitsetLess<uint8_t>);
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+
+    SECTION("mixed boundary and non-boundary lengths")
+    {
+        auto v = bitsetsFromStrings<uint8_t>({
+            "1010101",          // 7
+            "10101010",         // 8
+            "101010101",        // 9
+            "11111111111111"    // 14
+        });
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), bitsetLess<uint8_t>);
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+
+    SECTION("random lengths 0..20")
+    {
+        std::mt19937 rng{ 42 };
+        auto v = makeRandomBitsets<uint8_t>(rng, 100, 20);
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), bitsetLess<uint8_t>);
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+}
+
+
+// ============================================================================
+//  Block B2 — Bitset<uint32_t> word boundaries
+// ============================================================================
+TEST_CASE("multikeyQuicksort — Bitset<uint32_t> word boundaries",
+          "[algorithms][multikeyQuicksort][Bitset][uint32]")
+{
+    using mylib::Bitset;
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("31, 32, 33 bits")
+    {
+        std::vector<Bitset<uint32_t>> v;
+        for (int n : { 31, 32, 33 })
+        {
+            std::string s(n, '0');
+            s[0] = '1';
+            s[n / 2] = '1';
+            v.emplace_back(s);
+        }
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), bitsetLess<uint32_t>);
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+
+    SECTION("random lengths 0..50")
+    {
+        std::mt19937 rng{ 42 };
+        auto v = makeRandomBitsets<uint32_t>(rng, 100, 50);
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), bitsetLess<uint32_t>);
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+}
+
+
+// ============================================================================
+//  Block B3 — Bitset<uint64_t> word boundaries
+// ============================================================================
+TEST_CASE("multikeyQuicksort — Bitset<uint64_t> word boundaries",
+          "[algorithms][multikeyQuicksort][Bitset][uint64]")
+{
+    using mylib::Bitset;
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("63, 64, 65, 128 bits")
+    {
+        std::vector<Bitset<uint64_t>> v;
+        for (int n : { 63, 64, 65, 128 })
+        {
+            std::string s(n, '0');
+            s[0] = '1';
+            s[n / 2] = '1';
+            s[n - 1] = '1';
+            v.emplace_back(s);
+        }
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), bitsetLess<uint64_t>);
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+
+    SECTION("random lengths 0..100")
+    {
+        std::mt19937 rng{ 42 };
+        auto v = makeRandomBitsets<uint64_t>(rng, 100, 100);
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), bitsetLess<uint64_t>);
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+}
+
+
+// ============================================================================
+//  Block B4 — empty + non-empty mixed
+// ============================================================================
+TEST_CASE("multikeyQuicksort — Bitset empty and non-empty mixed",
+          "[algorithms][multikeyQuicksort][Bitset][empty]")
+{
+    using mylib::Bitset;
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("empty bitsets alongside non-empty")
+    {
+        std::vector<Bitset<uint64_t>> v{
+            Bitset<uint64_t>{"101"},   // [1,0,1]
+            Bitset<uint64_t>{},        // size 0
+            Bitset<uint64_t>{"01"},    // [1,0]
+            Bitset<uint64_t>{},        // size 0
+            Bitset<uint64_t>{"1"}      // [1]
+        };
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), bitsetLess<uint64_t>);
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+
+    SECTION("all empty")
+    {
+        std::vector<Bitset<uint64_t>> v(10);
+        multikeyQuicksort(v.begin(), v.end());
+        for (const auto& b : v) REQUIRE(b.size() == 0);
+    }
+}
+
+
+// ============================================================================
+//  Block B5 — prefix bitsets (different lengths)
+// ============================================================================
+TEST_CASE("multikeyQuicksort — Bitset prefix ordering",
+          "[algorithms][multikeyQuicksort][Bitset][prefix]")
+{
+    using mylib::Bitset;
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("shorter prefix goes before longer")
+    {
+        // Bitset("101")  -> bits [1,0,1]   (size 3)
+        // Bitset("00101") -> bits [1,0,1,0,0] (size 5)
+        // First 3 bits equal; shorter is prefix -> must go first
+        std::vector<Bitset<uint64_t>> v{
+            Bitset<uint64_t>{"00101"},
+            Bitset<uint64_t>{"101"}
+        };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v[0].size() == 3);
+        REQUIRE(v[1].size() == 5);
+    }
+
+    SECTION("chain of prefixes")
+    {
+        std::vector<Bitset<uint64_t>> v{
+            Bitset<uint64_t>{"100000"},
+            Bitset<uint64_t>{"1"},
+            Bitset<uint64_t>{"100"},
+            Bitset<uint64_t>{"10"}
+        };
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), bitsetLess<uint64_t>);
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+}
+
+
+// ============================================================================
+//  Block B6 — LSB-first ordering
+// ============================================================================
+TEST_CASE("multikeyQuicksort — Bitset LSB-first order",
+          "[algorithms][multikeyQuicksort][Bitset][lsb]")
+{
+    using mylib::Bitset;
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("Bitset(\"10\") -> [0,1] precedes Bitset(\"01\") -> [1,0]")
+    {
+        std::vector<Bitset<uint64_t>> v{
+            Bitset<uint64_t>{"01"},   // [1,0]
+            Bitset<uint64_t>{"10"}    // [0,1]
+        };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v[0].toString() == "10");
+        REQUIRE(v[1].toString() == "01");
+    }
+
+    SECTION("all 2-bit combinations")
+    {
+        std::vector<Bitset<uint64_t>> v{
+            Bitset<uint64_t>{"11"},   // [1,1]
+            Bitset<uint64_t>{"10"},   // [0,1]
+            Bitset<uint64_t>{"01"},   // [1,0]
+            Bitset<uint64_t>{"00"}    // [0,0]
+        };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v[0].toString() == "00");
+        REQUIRE(v[1].toString() == "10");
+        REQUIRE(v[2].toString() == "01");
+        REQUIRE(v[3].toString() == "11");
+    }
+}
+
+
+// ============================================================================
+//  Block B7 — maxDepth = 3
+// ============================================================================
+TEST_CASE("multikeyQuicksort — Bitset maxDepth=3",
+          "[algorithms][multikeyQuicksort][Bitset][maxDepth]")
+{
+    using mylib::Bitset;
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("sorted by first 3 bits")
+    {
+        // Same length to avoid prefix complications at depth 3
+        auto v = bitsetsFromStrings<uint64_t>({
+            "111111", "000000", "101010", "010101", "110011", "001100"
+        });
+        auto orig = v;
+        multikeyQuicksort(v.begin(), v.end(), {}, 3);
+
+        auto prefix3_less = [](const Bitset<uint64_t>& a, const Bitset<uint64_t>& b) {
+            for (std::size_t i = 0; i < 3; ++i)
+                if (a[i] != b[i]) return a[i] < b[i];
+            return false;
+        };
+        REQUIRE(std::is_sorted(v.begin(), v.end(), prefix3_less));
+
+        // Multiset preserved
+        auto sortedOrig = orig, sortedAfter = v;
+        std::sort(sortedOrig.begin(), sortedOrig.end(), bitsetLess<uint64_t>);
+        std::sort(sortedAfter.begin(), sortedAfter.end(), bitsetLess<uint64_t>);
+        REQUIRE(sortedAfter == sortedOrig);
+    }
+}
+
+
+// ============================================================================
+//  Block B8 — greater<bool> comparator
+// ============================================================================
+TEST_CASE("multikeyQuicksort — Bitset with greater<bool>",
+          "[algorithms][multikeyQuicksort][Bitset][comparator]")
+{
+    using mylib::Bitset;
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("descending bits")
+    {
+        auto v = bitsetsFromStrings<uint64_t>({
+            "0000", "1111", "1010", "0101", "1100", "0011"
+        });
+        multikeyQuicksort(v.begin(), v.end(), std::greater<bool>{});
+
+        // First bit must be non-increasing
+        for (std::size_t i = 1; i < v.size(); ++i)
+        {
+            INFO("i = " << i);
+            REQUIRE(!(v[i][0] > v[i - 1][0]));
+        }
+    }
+}
+
+
+// ============================================================================
+//  Block B9 — duplicates
+// ============================================================================
+TEST_CASE("multikeyQuicksort — Bitset duplicates",
+          "[algorithms][multikeyQuicksort][Bitset][duplicates]")
+{
+    using mylib::Bitset;
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("all identical")
+    {
+        std::vector<Bitset<uint64_t>> v(20, Bitset<uint64_t>{"10110"});
+        multikeyQuicksort(v.begin(), v.end());
+        for (const auto& b : v) REQUIRE(b.toString() == "10110");
+    }
+
+    SECTION("some duplicates")
+    {
+        auto v = bitsetsFromStrings<uint64_t>({
+            "101", "010", "101", "010", "101", "111"
+        });
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), bitsetLess<uint64_t>);
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+}
+
+
+// ============================================================================
+//  Block C1 — ChunkedArray<std::string> with different CHUNK_SIZE
+// ============================================================================
+TEST_CASE("multikeyQuicksort — ChunkedArray<std::string> chunk sizes",
+          "[algorithms][multikeyQuicksort][ChunkedArray][chunksize]")
+{
+    using mylib::ChunkedArray;
+    using mylib::algorithms::multikeyQuicksort;
+
+    const std::vector<std::string> data{
+        "banana", "apple", "cherry", "date", "elderberry",
+        "fig", "grape", "honeydew", "kiwi", "lemon",
+        "mango", "nectarine", "orange", "papaya", "quince",
+        "raspberry", "strawberry", "tangerine"
+    };
+
+    SECTION("CHUNK_SIZE = 1 (every element in its own chunk)")
+    {
+        ChunkedArray<std::string, 1> arr(data);
+        multikeyQuicksort(arr.begin(), arr.end());
+        REQUIRE(std::is_sorted(arr.begin(), arr.end()));
+    }
+
+    SECTION("CHUNK_SIZE = 3")
+    {
+        ChunkedArray<std::string, 3> arr(data);
+        multikeyQuicksort(arr.begin(), arr.end());
+        REQUIRE(std::is_sorted(arr.begin(), arr.end()));
+    }
+
+    SECTION("CHUNK_SIZE = 32")
+    {
+        ChunkedArray<std::string, 32> arr(data);
+        multikeyQuicksort(arr.begin(), arr.end());
+        REQUIRE(std::is_sorted(arr.begin(), arr.end()));
+    }
+}
+
+
+// ============================================================================
+//  Block C2 — subrange sort across chunk boundaries
+// ============================================================================
+TEST_CASE("multikeyQuicksort — ChunkedArray subrange at chunk boundaries",
+          "[algorithms][multikeyQuicksort][ChunkedArray][subrange]")
+{
+    using mylib::ChunkedArray;
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("CHUNK_SIZE=3, sort [2..13] spanning chunks 0-4")
+    {
+        const std::vector<std::string> data{
+            "zzz",  "yyy",  "ooo",  "pqq",  "aaa",  "mmm",
+            "ccc",  "bbb",  "ddd",  "fff",  "ggg",  "hhh",
+            "iii",  "jjj",  "kkk",  "lll",  "nnn",  "www"
+        };
+        ChunkedArray<std::string, 3> arr(data);
+        multikeyQuicksort(arr, 2, 13);
+
+        REQUIRE(arr[0] == "zzz");
+        REQUIRE(arr[1] == "yyy");
+        REQUIRE(arr[14] == "kkk");
+        REQUIRE(arr[17] == "www");
+
+        std::vector<std::string> slice;
+        for (std::size_t i = 2; i <= 13; ++i) slice.push_back(arr[i]);
+        REQUIRE(std::is_sorted(slice.begin(), slice.end()));
+    }
+
+    SECTION("CHUNK_SIZE=1, sort whole container via indices")
+    {
+        ChunkedArray<std::string, 1> arr{ "cherry", "apple", "banana" };
+        multikeyQuicksort(arr, 0, 2);
+        REQUIRE(arr[0] == "apple");
+        REQUIRE(arr[1] == "banana");
+        REQUIRE(arr[2] == "cherry");
+    }
+
+    SECTION("left > right — no-op")
+    {
+        ChunkedArray<std::string, 2> arr{ "c", "a", "b" };
+        multikeyQuicksort(arr, 2, 0);
+        REQUIRE(arr[0] == "c");
+        REQUIRE(arr[1] == "a");
+        REQUIRE(arr[2] == "b");
+    }
+
+    SECTION("left == right — no-op")
+    {
+        ChunkedArray<std::string, 2> arr{ "c", "a", "b" };
+        multikeyQuicksort(arr, 1, 1);
+        REQUIRE(arr[0] == "c");
+        REQUIRE(arr[1] == "a");
+        REQUIRE(arr[2] == "b");
+    }
+}
+
+
+// ============================================================================
+//  Block C3 — internal ChunkedArray: vector<ChunkedArray<int,4>>
+// ============================================================================
+TEST_CASE("multikeyQuicksort — vector<ChunkedArray<int,4>> inner",
+          "[algorithms][multikeyQuicksort][ChunkedArray][inner]")
+{
+    using mylib::ChunkedArray;
+    using mylib::algorithms::multikeyQuicksort;
+
+    auto lexLess = [](const ChunkedArray<int, 4>& a, const ChunkedArray<int, 4>& b) {
+        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
+    };
+
+    SECTION("shared prefix of length 10, different suffix")
+    {
+        std::vector<ChunkedArray<int, 4>> v;
+        for (int suffix : { 5, 3, 1, 4, 2 })
+        {
+            ChunkedArray<int, 4> inner;
+            for (int i = 1; i <= 10; ++i) inner.push_back(i);
+            inner.push_back(suffix);
+            v.push_back(std::move(inner));
+        }
+
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), lexLess);
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+
+    SECTION("random arrays of length 0..20")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> lenDist{ 0, 20 };
+        std::uniform_int_distribution<int> valDist{ 0, 9 };
+
+        std::vector<ChunkedArray<int, 4>> v;
+        for (int i = 0; i < 50; ++i)
+        {
+            int len = lenDist(rng);
+            ChunkedArray<int, 4> inner;
+            for (int j = 0; j < len; ++j) inner.push_back(valDist(rng));
+            v.push_back(std::move(inner));
+        }
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), lexLess);
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+}
+
+
+// ============================================================================
+//  Block C4 — nested ChunkedArray<ChunkedArray<int,4>,2>
+// ============================================================================
+TEST_CASE("multikeyQuicksort — ChunkedArray<ChunkedArray<int,4>,2> nested",
+          "[algorithms][multikeyQuicksort][ChunkedArray][nested]")
+{
+    using mylib::ChunkedArray;
+    using mylib::algorithms::multikeyQuicksort;
+
+    auto lexLess = [](const ChunkedArray<int, 4>& a, const ChunkedArray<int, 4>& b) {
+        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
+    };
+
+    SECTION("common prefix depth > 10, different suffix")
+    {
+        std::vector<ChunkedArray<int, 4>> inners;
+        for (int suffix : { 5, 3, 1, 4, 2 })
+        {
+            ChunkedArray<int, 4> inner;
+            for (int i = 1; i <= 12; ++i) inner.push_back(i);
+            inner.push_back(suffix);
+            inners.push_back(std::move(inner));
+        }
+
+        ChunkedArray<ChunkedArray<int, 4>, 2> outer(inners);
+        auto expected = inners;
+        std::sort(expected.begin(), expected.end(), lexLess);
+
+        multikeyQuicksort(outer.begin(), outer.end());
+
+        std::vector<ChunkedArray<int, 4>> actual;
+        for (const auto& x : outer) actual.push_back(x);
+
+        REQUIRE(actual.size() == expected.size());
+        for (std::size_t i = 0; i < actual.size(); ++i)
+        {
+            INFO("i = " << i);
+            REQUIRE(actual[i] == expected[i]);
+        }
+    }
+}
+
+
+// ============================================================================
+//  Block D1 — Fuzz: Bitset<uint64_t>
+// ============================================================================
+TEST_CASE("multikeyQuicksort — fuzz Bitset<uint64_t>",
+          "[algorithms][multikeyQuicksort][Bitset][fuzz]")
+{
+    using mylib::Bitset;
+    using mylib::algorithms::multikeyQuicksort;
+
+    std::mt19937 rng{ 12345 };
+    std::uniform_int_distribution<int> countDist{ 0, 100 };
+
+    for (int trial = 0; trial < 30; ++trial)
+    {
+        int count = countDist(rng);
+        auto v = makeRandomBitsets<uint64_t>(rng, count, 100);
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), bitsetLess<uint64_t>);
+
+        multikeyQuicksort(v.begin(), v.end());
+
+        INFO("trial = " << trial << ", count = " << count);
+        REQUIRE(v == expected);
+    }
+}
+
+
+// ============================================================================
+//  Block D2 — Fuzz: ChunkedArray<ChunkedArray<int,4>,4>
+// ============================================================================
+TEST_CASE("multikeyQuicksort — fuzz ChunkedArray<ChunkedArray<int,4>,4>",
+          "[algorithms][multikeyQuicksort][ChunkedArray][fuzz]")
+{
+    using mylib::ChunkedArray;
+    using mylib::algorithms::multikeyQuicksort;
+
+    auto lexLess = [](const ChunkedArray<int, 4>& a, const ChunkedArray<int, 4>& b) {
+        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
+    };
+
+    std::mt19937 rng{ 12345 };
+    std::uniform_int_distribution<int> countDist{ 0, 100 };
+    std::uniform_int_distribution<int> lenDist{ 0, 20 };
+    std::uniform_int_distribution<int> valDist{ 0, 9 };
+
+    for (int trial = 0; trial < 30; ++trial)
+    {
+        int count = countDist(rng);
+
+        std::vector<ChunkedArray<int, 4>> inners;
+        for (int i = 0; i < count; ++i)
+        {
+            int len = lenDist(rng);
+            ChunkedArray<int, 4> inner;
+            for (int j = 0; j < len; ++j) inner.push_back(valDist(rng));
+            inners.push_back(std::move(inner));
+        }
+
+        ChunkedArray<ChunkedArray<int, 4>, 4> outer(inners);
+
+        auto expected = inners;
+        std::sort(expected.begin(), expected.end(), lexLess);
+
+        multikeyQuicksort(outer.begin(), outer.end());
+
+        std::vector<ChunkedArray<int, 4>> actual;
+        for (const auto& x : outer) actual.push_back(x);
+
+        INFO("trial = " << trial << ", count = " << count);
+        REQUIRE(actual.size() == expected.size());
+        for (std::size_t i = 0; i < actual.size(); ++i)
+        {
+            INFO("i = " << i);
+            REQUIRE(actual[i] == expected[i]);
+        }
+    }
+}
+
+
+// ============================================================================
+//  Block D3 — Sanitizer smoke (ASan/UBSan)
+// ============================================================================
+TEST_CASE("multikeyQuicksort — Bitset/ChunkedArray sanitizer smoke",
+          "[algorithms][multikeyQuicksort][sanitizer]")
+{
+    using mylib::Bitset;
+    using mylib::ChunkedArray;
+    using mylib::algorithms::multikeyQuicksort;
+
+    // Цель — пройти код под ASan/UBSan. Проверка корректности — минимальная.
+    // Все обращения к битам на границах слов и к элементам на границах чанков
+    // должны оставаться в пределах выделенной памяти.
+
+    std::mt19937 rng{ 999 };
+    std::uniform_int_distribution<int> lenDist{ 0, 130 };
+    std::uniform_int_distribution<int> bitDist{ 0, 1 };
+
+    SECTION("Bitset<uint64_t> across word boundaries")
+    {
+        std::vector<Bitset<uint64_t>> v;
+        for (int i = 0; i < 200; ++i)
+        {
+            int len = lenDist(rng);
+            if (len == 0) { v.emplace_back(); continue; }
+            std::string s(len, '0');
+            for (auto& c : s) c = bitDist(rng) ? '1' : '0';
+            v.emplace_back(s);
+        }
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(), bitsetLess<uint64_t>);
+
+        REQUIRE_NOTHROW(multikeyQuicksort(v.begin(), v.end()));
+        REQUIRE(v == expected);
+    }
+
+    SECTION("ChunkedArray with CHUNK_SIZE=1 across block boundaries")
+    {
+        using InnerArr = mylib::ChunkedArray<int, 1>;
+        mylib::ChunkedArray<InnerArr, 1> arr;
+
+        std::uniform_int_distribution<int> lenDist{ 0, 6 };
+        std::uniform_int_distribution<int> valDist{ 0, 5 };
+
+        for (int i = 0; i < 80; ++i)
+        {
+            InnerArr inner;
+            int len = lenDist(rng);
+            for (int j = 0; j < len; ++j)
+            {
+                inner.push_back(valDist(rng));
+            }
+            arr.push_back(std::move(inner));
+        }
+
+        // Копируем в std::vector<std::vector<int>> для эталонного сравнения через std::sort
+        std::vector<std::vector<int>> expected;
+        for (const auto& inner : arr)
+        {
+            expected.emplace_back(inner.begin(), inner.end());
+        }
+        std::sort(expected.begin(), expected.end());
+
+        REQUIRE_NOTHROW(multikeyQuicksort(arr.begin(), arr.end()));
+
+        std::vector<std::vector<int>> actual;
+        for (const auto& inner : arr)
+        {
+            actual.emplace_back(inner.begin(), inner.end());
+        }
+
+        REQUIRE(actual == expected);
+    }
+}
+
+
+
 #endif // TEST_ALGORITHMS_H
