@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "mylib/algorithms/insertion_sort.h"
+#include "mylib/containers/stack.h"
 #include "mylib/core/structs.h"
 #include "mylib/random/distributions.h"
 
@@ -14,6 +15,181 @@ namespace mylib::algorithms
 
 namespace detail
 {
+
+template<typename CONTAINER>
+concept NESTED_CONTAINER = std::ranges::forward_range<CONTAINER> &&
+                           std::ranges::forward_range<std::ranges::range_value_t<CONTAINER>>;
+
+
+
+
+/**
+ * @brief Provides uniform element access and size calculation for forward ranges.
+ *
+ * This helper functor abstracts away differences between container types,
+ * allowing algorithms to retrieve an iterator at a specific index and determine
+ * the size of a range or container in O(1) time for sized/random-access ranges
+ * and O(N) time for general forward ranges.
+ *
+ * @tparam CONTAINER A type satisfying the `std::ranges::forward_range` concept.
+ */
+template<std::ranges::forward_range CONTAINER>
+struct DefaultAccessor
+{
+    using ConstIterator = std::ranges::iterator_t<const CONTAINER>;
+
+    /**
+     * @brief Advances a constant iterator by a given offset.
+     *
+     * @param begin Iterator to the beginning of the range.
+     * @param index Zero-based offset from `begin`.
+     * @return ConstIterator Iterator pointing to the element at `index`.
+     */
+    ConstIterator operator()(ConstIterator begin, std::size_t index) const
+    {
+        return std::ranges::next(begin, index);
+    }
+
+    /**
+     * @brief Retrieves a constant iterator to the element at the specified index.
+     *
+     * @param container The source container.
+     * @param index Zero-based index of the target element.
+     * @return ConstIterator Iterator pointing to the element at `index`.
+     */
+    ConstIterator operator()(const CONTAINER& container, std::size_t index) const
+    {
+        return (*this)(std::ranges::begin(container), index);
+    }
+
+    /**
+     * @brief Calculates the number of elements between two iterators.
+     *
+     * @param begin Iterator to the beginning of the range (inclusive).
+     * @param end Iterator to the end of the range (exclusive).
+     * @return std::size_t The distance between `begin` and `end`.
+     */
+    std::size_t size(ConstIterator begin, ConstIterator end) const
+    {
+        return static_cast<std::size_t>(std::ranges::distance(begin, end));
+    }
+
+    /**
+     * @brief Returns the total number of elements in the container.
+     *
+     * Uses `std::ranges::size` in O(1) if `CONTAINER` models `std::ranges::sized_range`;
+     * otherwise falls back to linear traversal via `std::ranges::distance`.
+     *
+     * @param container The container whose size is queried.
+     * @return std::size_t The number of elements in `container`.
+     */
+    std::size_t size(const CONTAINER& container) const
+    {
+        if constexpr(std::ranges::sized_range<CONTAINER>)
+        {
+            return std::ranges::size(container);
+        }
+        else
+        {
+            return size(std::ranges::begin(container), std::ranges::end(container));
+        }
+    }
+};
+
+
+
+
+/**
+ * @brief Compares two sequences at a specific element position (depth).
+ *
+ * Designed for use in Multi-key Quicksort (Three-way Radix Quicksort).
+ * Instead of comparing entire containers from index 0, this comparator examines
+ * only the elements at the current `depth` index, safely handling sequences
+ * that terminate earlier than `depth` (shorter sequences are ordered before longer ones).
+ *
+ * @tparam CONTAINER The inner sequence type (e.g., `std::string`, `std::vector`).
+ * @tparam ACCESSOR Functor type providing indexed access and size queries for `CONTAINER`.
+ * @tparam COMPARATOR Binary predicate type used to compare individual elements at `depth`.
+ */
+template<std::ranges::forward_range CONTAINER,
+         typename ACCESSOR = DefaultAccessor<CONTAINER>,
+         typename COMPARATOR = mylib::comparators::
+         DefaultComparator<std::ranges::range_value_t<CONTAINER>>>
+struct MultikeyQuicksortComparator
+{
+    using ConstIterator = std::ranges::iterator_t<const CONTAINER>;
+
+    ACCESSOR accessor;
+    COMPARATOR comp;
+    std::size_t depth{ 0 };
+
+    /**
+     * @brief Constructs a depth-aware sequence comparator.
+     *
+     * @param theComparator Element-level comparator object.
+     * @param theAccessor Accessor object used to fetch elements and sizes.
+     */
+    explicit MultikeyQuicksortComparator(const COMPARATOR& theComparator = {},
+                                         const ACCESSOR& theAccessor = {})
+        : accessor{ theAccessor }
+        , comp{ theComparator }
+        , depth{ 0 }
+    {}
+
+    /**
+     * @brief Updates the zero-based character/element index used for comparisons.
+     *
+     * @param newDepth The new comparison depth.
+     */
+    void setDepth(std::size_t newDepth) noexcept { depth = newDepth; }
+
+    /**
+     * @brief Compares two containers at the current `depth`.
+     *
+     * @param left The left-hand side sequence.
+     * @param right The right-hand side sequence.
+     * @return true If `left` is strictly less than `right` at `depth`, or if `left`
+     *              has ended while `right` still has elements.
+     * @return false Otherwise.
+     */
+    bool operator()(const CONTAINER& left, const CONTAINER& right) const
+    {
+        if(depth < accessor.size(left))
+        {
+            return (depth < accessor.size(right)) &&
+                    comp(*accessor(left, depth), *accessor(right, depth));
+        }
+
+        return depth < accessor.size(right);
+    }
+
+    /**
+     * @brief Compares two sub-ranges defined by iterator pairs at the current `depth`.
+     *
+     * @param leftBegin Iterator to the beginning of the left sequence.
+     * @param leftEnd Iterator to the end of the left sequence.
+     * @param rightBegin Iterator to the beginning of the right sequence.
+     * @param rightEnd Iterator to the end of the right sequence.
+     * @return true If the left range is strictly less than the right range at `depth`.
+     * @return false Otherwise.
+     */
+    bool operator()(ConstIterator leftBegin,
+                    ConstIterator leftEnd,
+                    ConstIterator rightBegin,
+                    ConstIterator rightEnd) const
+    {
+        if(depth < accessor.size(leftBegin, leftEnd))
+        {
+            return (depth < accessor.size(rightBegin, rightEnd)) &&
+                   comp(*accessor(leftBegin, depth), *accessor(rightBegin, depth));
+        }
+
+        return depth < accessor.size(rightBegin, rightEnd);
+    }
+};
+
+
+
 
 /**
  * @brief Selects an iterator to a pivot element using the "Median of Three" strategy.
@@ -69,6 +245,7 @@ IT pickPivot(IT begin, IT end, const COMPARATOR& comp = COMPARATOR())
 
     return it_i;
 }
+
 
 
 
@@ -179,6 +356,7 @@ IT partition(IT begin, IT end, const PREDICATE& pred)
 
     return begin;
 }
+
 
 
 
@@ -356,6 +534,168 @@ void quickSort(IT begin, IT end, const COMPARATOR& comp = COMPARATOR())
     {
         insertSort(begin, end, comp);
     }
+}
+
+
+
+
+/**
+ * @brief Sorts a range of sequences using iterative Multi-key Quicksort (Three-way Radix Quicksort).
+ *
+ * Partitions elements into three groups (less than, equal to, and greater than the pivot)
+ * based on the element at the current `depth`, advancing to `depth + 1` only for the equal
+ * partition. Uses an explicit stack instead of recursion to avoid stack overflow on inputs
+ * with long common prefixes.
+ *
+ * @tparam IT A forward iterator type whose value type models `std::ranges::forward_range`.
+ * @tparam S Sentinel type compatible with `IT`.
+ * @tparam COMPARATOR Element-level comparison functor type.
+ *
+ * @param begin Iterator to the beginning of the range (inclusive).
+ * @param end Sentinel/iterator marking the end of the range (exclusive).
+ * @param comp Comparator used to order individual elements within sequences.
+ * @param maxDepth Maximum prefix depth to sort up to (defaults to unlimited).
+ *
+ * @note Average time complexity is O(N log^2 N) or O(N log N + LCP), avoiding repeated
+ *       comparisons of shared prefixes. Not a stable sort.
+ */
+template<std::forward_iterator IT, std::sentinel_for<IT> S,
+         typename COMPARATOR = mylib::comparators::DefaultComparator
+            <std::ranges::range_value_t<std::iter_value_t<IT>>>>
+    requires std::ranges::forward_range<std::iter_value_t<IT>>
+void multikeyQuicksort(IT begin, S end,
+                       const COMPARATOR& comp = {},
+                       std::size_t maxDepth = std::numeric_limits<std::size_t>::max())
+{
+    if(begin == end || std::next(begin) == end || maxDepth == 0)
+    {
+        return;
+    }
+
+    IT endIt{ [begin, end]() -> IT {
+        if constexpr(std::same_as<IT, S>)
+        {
+            return end;
+        }
+        else
+        {
+            return std::ranges::next(begin, end);
+        }
+    }() };
+
+    detail::MultikeyQuicksortComparator<std::iter_value_t<IT>> comparator{ comp };
+    mylib::Stack<IT> stack;
+    mylib::Stack<std::size_t> depth;
+    stack.push(begin);
+    stack.push(endIt);
+    depth.push(0);
+    while(stack)
+    {
+        std::size_t currentDepth{ depth.top() };
+        depth.pop();
+
+        comparator.setDepth(currentDepth);
+
+        auto right{ stack.top() };
+        stack.pop();
+        auto left{ stack.top() };
+        stack.pop();
+
+        if(left != right &&
+           std::next(left) != right && currentDepth < maxDepth)
+        {
+            auto [leftBound, rightBound]{ detail::partition3(left, right, comparator) };
+
+            //left side
+            if(left != leftBound && std::next(left) != leftBound)
+            {
+                stack.push(left);
+                stack.push(leftBound);
+                depth.push(currentDepth);
+            }
+
+            //right side
+            if(rightBound != right && std::next(rightBound) != right)
+            {
+                stack.push(rightBound);
+                stack.push(right);
+                depth.push(currentDepth);
+            }
+
+            //middle part
+            if(leftBound != rightBound &&
+               std::next(leftBound) != rightBound &&
+               currentDepth < comparator.accessor.size(*leftBound))
+            {
+                stack.push(leftBound);
+                stack.push(rightBound);
+                depth.push(currentDepth + 1);
+            }
+        }
+    }
+}
+
+
+
+
+/**
+ * @brief Sorts a sub-range of a nested container using Multi-key Quicksort.
+ *
+ * @tparam CONTAINER A nested forward range (e.g., `std::vector<std::string>`).
+ * @tparam COMPARATOR Element-level comparison functor type.
+ *
+ * @param container The container of sequences to be partially sorted in-place.
+ * @param left Zero-based starting index of the sub-range (inclusive).
+ * @param right Zero-based ending index of the sub-range (inclusive).
+ * @param comp Comparator used to order individual elements within sequences.
+ * @param maxDepth Maximum prefix depth to sort up to (defaults to unlimited).
+ *
+ * @note Does nothing if `left >= right`. Indices are safely clamped to container bounds.
+ */
+template<detail::NESTED_CONTAINER CONTAINER,
+         typename COMPARATOR = mylib::comparators::DefaultComparator
+            <std::ranges::range_value_t<std::ranges::range_value_t<CONTAINER>>>>
+void multikeyQuicksort(CONTAINER& container,
+                       std::size_t left,
+                       std::size_t right,
+                       const COMPARATOR& comp = {},
+                       std::size_t maxDepth = std::numeric_limits<std::size_t>::max())
+{
+    if(left >= right)
+    {
+        return;
+    }
+
+    auto first{ std::ranges::begin(container) };
+    auto last{ std::ranges::end(container) };
+
+    auto begin{ std::ranges::next(first, left, last) };
+    auto end  { std::ranges::next(begin, right - left + 1, last) };
+
+    multikeyQuicksort(begin, end, comp, maxDepth);
+}
+
+
+
+
+/**
+ * @brief Sorts an entire nested container in-place using Multi-key Quicksort.
+ *
+ * @tparam CONTAINER A nested forward range (e.g., `std::vector<std::string>`).
+ * @tparam COMPARATOR Element-level comparison functor type.
+ *
+ * @param container The container of sequences to sort.
+ * @param comp Comparator used to order individual elements within sequences.
+ * @param maxDepth Maximum prefix depth to sort up to (defaults to unlimited).
+ */
+template<detail::NESTED_CONTAINER CONTAINER,
+         typename COMPARATOR = mylib::comparators::DefaultComparator
+            <std::ranges::range_value_t<std::ranges::range_value_t<CONTAINER>>>>
+void multikeyQuicksort(CONTAINER& container,
+                       const COMPARATOR& comp = {},
+                       std::size_t maxDepth = std::numeric_limits<std::size_t>::max())
+{
+    multikeyQuicksort(std::ranges::begin(container), std::ranges::end(container), comp, maxDepth);
 }
 
 } // end namespace
