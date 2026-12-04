@@ -359,6 +359,13 @@ namespace mylib
          */
         explicit operator bool() const noexcept { return !empty(); }
 
+        // ==================== СРАВНЕНИЕ ====================
+        friend bool operator==(const ChunkedArray& lhs, const ChunkedArray& rhs)
+        {
+            return lhs.size() == rhs.size() && std::ranges::equal(lhs, rhs);
+        }
+
+
         // ==================== ИТЕРАТОРЫ ====================
 
         class Iterator;
@@ -909,11 +916,22 @@ constexpr mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::
     , m_currentElementPtr{ nullptr }
     , m_offset{ startIndex % m_chunkSize }
 {
-    if(m_chunkPtr && m_chunksEnd && m_chunkPtr < m_chunksEnd)
+    if(m_chunkBegin && m_chunksEnd)
     {
         size_t blockIndex{ startIndex / m_chunkSize };
-        m_chunkPtr = m_chunkPtr + blockIndex;
-        m_currentElementPtr = *m_chunkPtr + m_offset;
+        m_chunkPtr = m_chunkBegin + blockIndex;
+
+        // Проверяем границу ПОСЛЕ сдвига на blockIndex!
+        if(m_chunkPtr < m_chunksEnd)
+        {
+            m_currentElementPtr = *m_chunkPtr + m_offset;
+        }
+        else
+        {
+            // Мы находимся в end() (m_chunkPtr == m_chunksEnd)
+            m_currentElementPtr = nullptr;
+            m_offset = 0;
+        }
     }
 }
 
@@ -1471,11 +1489,22 @@ constexpr mylib::ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::
         , m_currentElementPtr{ nullptr }
         , m_offset{ startIndex % m_chunkSize }
 {
-    if(m_chunkPtr && m_chunksEnd && m_chunkPtr < m_chunksEnd)
+    if(m_chunkBegin && m_chunksEnd)
     {
         size_t blockIndex{ startIndex / m_chunkSize };
-        m_chunkPtr = m_chunkPtr + blockIndex;
-        m_currentElementPtr = *m_chunkPtr + m_offset;
+        m_chunkPtr = m_chunkBegin + blockIndex;
+
+        // Проверяем границу ПОСЛЕ сдвига на blockIndex!
+        if(m_chunkPtr < m_chunksEnd)
+        {
+            m_currentElementPtr = *m_chunkPtr + m_offset;
+        }
+        else
+        {
+            // Мы находимся в end() (m_chunkPtr == m_chunksEnd)
+            m_currentElementPtr = nullptr;
+            m_offset = 0;
+        }
     }
 }
 
