@@ -876,6 +876,16 @@ public:
         {
             return ref != b;
         }
+
+        friend constexpr bool operator==(const BitReference& lhs, const BitReference& rhs) noexcept
+        {
+            return static_cast<bool>(lhs) == static_cast<bool>(rhs);
+        }
+
+        friend constexpr auto operator<=>(const BitReference& lhs, const BitReference& rhs) noexcept
+        {
+            return static_cast<bool>(lhs) <=> static_cast<bool>(rhs);
+        }
     };
 
     /**
