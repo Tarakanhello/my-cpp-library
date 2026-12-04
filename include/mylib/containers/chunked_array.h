@@ -448,11 +448,11 @@ namespace mylib
     class ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::Iterator
     {
     private:
-        T** m_chunkBegin;       ///< Указатель на первый блок в массиве блоков.
-        T** m_chunkPtr;         ///< Указатель на текущий блок.
-        T** m_chunksEnd;        ///< Указатель на конец массива блоков (за последним блоком).
-        T* m_currentElementPtr; ///< Указатель на текущий элемент внутри блока.
-        size_t m_offset;        ///< Смещение текущего элемента внутри блока (0..CHUNK_SIZE-1).
+        T** m_chunkBegin{ nullptr };       ///< Указатель на первый блок в массиве блоков.
+        T** m_chunkPtr{ nullptr };         ///< Указатель на текущий блок.
+        T** m_chunksEnd{ nullptr };        ///< Указатель на конец массива блоков (за последним блоком).
+        T* m_currentElementPtr{ nullptr }; ///< Указатель на текущий элемент внутри блока.
+        size_t m_offset{ 0 };        ///< Смещение текущего элемента внутри блока (0..CHUNK_SIZE-1).
 
     public:
         using iterator_category = std::random_access_iterator_tag;
@@ -462,6 +462,8 @@ namespace mylib
         using reference         = T&;
 
         friend class ConstIterator;
+
+        constexpr Iterator() = default;
 
         /**
          * @brief Конструирует итератор, указывающий на элемент с индексом startIndex.
@@ -507,11 +509,11 @@ namespace mylib
     class ChunkedArray<T, CHUNK_SIZE, ALLOCATOR>::ConstIterator
     {
     private:
-        const T* const* m_chunkBegin;         ///< Указатель на первый блок в массиве блоков.
-        const T* const* m_chunkPtr;           ///< Указатель на текущий блок.
-        const T* const* m_chunksEnd;          ///< Указатель на конец массива блоков (за последним блоком).
-        const T* m_currentElementPtr;   ///< Указатель на текущий элемент внутри блока.
-        size_t m_offset;                ///< Смещение текущего элемента внутри блока (0..CHUNK_SIZE-1).
+        const T* const* m_chunkBegin{ nullptr };         ///< Указатель на первый блок в массиве блоков.
+        const T* const* m_chunkPtr{ nullptr };           ///< Указатель на текущий блок.
+        const T* const* m_chunksEnd{ nullptr };          ///< Указатель на конец массива блоков (за последним блоком).
+        const T* m_currentElementPtr{ nullptr };   ///< Указатель на текущий элемент внутри блока.
+        size_t m_offset{ 0 };                ///< Смещение текущего элемента внутри блока (0..CHUNK_SIZE-1).
 
     public:
         using iterator_category = std::random_access_iterator_tag;
@@ -519,6 +521,8 @@ namespace mylib
         using difference_type   = std::ptrdiff_t;
         using pointer           = const T*;
         using reference         = const T&;
+
+        constexpr ConstIterator() = default;
 
         /**
          * @brief Конструирует итератор, указывающий на элемент с индексом startIndex.

@@ -903,6 +903,9 @@ public:
         size_t m_index;       ///< Global bit index (0 .. size()).
 
     public:
+
+        constexpr ConstIterator() noexcept = default;
+
         /**
          * @brief Constructs an iterator.
          * @param word Pointer to the first word of the storage.
@@ -987,7 +990,7 @@ public:
         /**
          * @brief Returns an iterator advanced by n bits.
          */
-        constexpr const_iterator operator+(std::ptrdiff_t n) noexcept
+        constexpr const_iterator operator+(std::ptrdiff_t n) const noexcept
         {
             const_iterator temp{ *this };
             temp += n;
@@ -997,7 +1000,7 @@ public:
         /**
          * @brief Returns an iterator moved back by n bits.
          */
-        constexpr const_iterator operator-(std::ptrdiff_t n) noexcept
+        constexpr const_iterator operator-(std::ptrdiff_t n) const noexcept
         {
             const_iterator temp{ *this };
             temp -= n;
