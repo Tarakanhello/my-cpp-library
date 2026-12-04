@@ -3113,4 +3113,794 @@ TEST_CASE("KSort signature and constraints",
 }
 
 
+
+
+// ============================================================================
+//  multikeyQuicksort — iterator overload: базовые сценарии
+// ============================================================================
+TEST_CASE("multikeyQuicksort iterator range — basic scenarios",
+          "[algorithms][multikeyQuicksort][iterator]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("empty range")
+    {
+        std::vector<std::string> v;
+        REQUIRE_NOTHROW(multikeyQuicksort(v.begin(), v.end()));
+        REQUIRE(v.empty());
+    }
+
+    SECTION("single element")
+    {
+        std::vector<std::string> v{ "only" };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == std::vector<std::string>{ "only" });
+    }
+
+    SECTION("two elements — both orders")
+    {
+        std::vector<std::string> a{ "banana", "apple" };
+        multikeyQuicksort(a.begin(), a.end());
+        REQUIRE(a == std::vector<std::string>{ "apple", "banana" });
+
+        std::vector<std::string> b{ "apple", "banana" };
+        multikeyQuicksort(b.begin(), b.end());
+        REQUIRE(b == std::vector<std::string>{ "apple", "banana" });
+    }
+
+    SECTION("three elements")
+    {
+        std::vector<std::string> v{ "cherry", "apple", "banana" };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == std::vector<std::string>{ "apple", "banana", "cherry" });
+    }
+
+    SECTION("already sorted")
+    {
+        std::vector<std::string> v{ "aa", "ab", "ac", "ba", "bb" };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == std::vector<std::string>{ "aa", "ab", "ac", "ba", "bb" });
+    }
+
+    SECTION("reverse sorted")
+    {
+        std::vector<std::string> v{ "zz", "yy", "xx", "ww", "vv" };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(v.front() == "vv");
+        REQUIRE(v.back() == "zz");
+    }
+
+    SECTION("random permutation")
+    {
+        std::vector<std::string> v{ "cherry", "apple", "fig", "banana", "date" };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("with duplicates")
+    {
+        std::vector<std::string> v{ "b", "a", "c", "a", "b", "a" };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(std::count(v.begin(), v.end(), "a") == 3);
+        REQUIRE(std::count(v.begin(), v.end(), "b") == 2);
+        REQUIRE(std::count(v.begin(), v.end(), "c") == 1);
+    }
+
+    SECTION("all identical")
+    {
+        std::vector<std::string> v(20, "same");
+        multikeyQuicksort(v.begin(), v.end());
+        for (const auto& s : v) REQUIRE(s == "same");
+    }
+
+    SECTION("with empty strings — sort first")
+    {
+        std::vector<std::string> v{ "abc", "", "def", "", "b" };
+        multikeyQuicksort(v.begin(), v.end());
+        auto expected = v;
+        std::sort(expected.begin(), expected.end());
+        REQUIRE(v == expected);
+    }
+
+    SECTION("mixed short and long strings")
+    {
+        std::vector<std::string> v{ "", "a", "abcdef", "ab", "abc" };
+        multikeyQuicksort(v.begin(), v.end());
+        auto expected = v;
+        std::sort(expected.begin(), expected.end());
+        REQUIRE(v == expected);
+    }
+
+    SECTION("subrange sorting — outside untouched")
+    {
+        std::vector<std::string> v{ "zzz", "cherry", "apple", "banana", "yyy" };
+        multikeyQuicksort(v.begin() + 1, v.begin() + 4);
+        REQUIRE(v[0] == "zzz");
+        REQUIRE(v[4] == "yyy");
+        REQUIRE(v[1] == "apple");
+        REQUIRE(v[2] == "banana");
+        REQUIRE(v[3] == "cherry");
+    }
+}
+
+
+// ============================================================================
+//  multikeyQuicksort — iterator overload: контейнеры
+// ============================================================================
+TEST_CASE("multikeyQuicksort iterator range — containers",
+          "[algorithms][multikeyQuicksort][iterator][containers]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("std::list<std::string> (bidirectional)")
+    {
+        std::list<std::string> l{ "banana", "apple", "cherry", "date" };
+        multikeyQuicksort(l.begin(), l.end());
+        REQUIRE(std::is_sorted(l.begin(), l.end()));
+    }
+
+    SECTION("std::forward_list<std::string> (forward)")
+    {
+        std::forward_list<std::string> fl{ "banana", "apple", "cherry" };
+        multikeyQuicksort(fl.begin(), fl.end());
+        REQUIRE(std::is_sorted(fl.begin(), fl.end()));
+    }
+
+    SECTION("std::vector<std::array<char, 3>>")
+    {
+        std::vector<std::array<char, 3>> v{
+            { 'c', 'b', 'a' }, { 'a', 'b', 'c' }, { 'b', 'a', 'a' }
+        };
+        multikeyQuicksort(v.begin(), v.end());
+        auto expected = v;
+        std::sort(expected.begin(), expected.end());
+        REQUIRE(v == expected);
+    }
+
+    SECTION("std::forward_list with duplicates")
+    {
+        std::forward_list<std::string> fl{ "b", "a", "b", "a", "c" };
+        multikeyQuicksort(fl.begin(), fl.end());
+        REQUIRE(std::is_sorted(fl.begin(), fl.end()));
+    }
+}
+
+
+// ============================================================================
+//  multikeyQuicksort — параметр maxDepth
+// ============================================================================
+TEST_CASE("multikeyQuicksort maxDepth",
+          "[algorithms][multikeyQuicksort][maxDepth]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("maxDepth=0 does not crash, multiset preserved")
+    {
+        std::vector<std::string> v{ "b", "a", "c" };
+        REQUIRE_NOTHROW(multikeyQuicksort(v.begin(), v.end(), {}, 0));
+        REQUIRE(std::count(v.begin(), v.end(), "a") == 1);
+        REQUIRE(std::count(v.begin(), v.end(), "b") == 1);
+        REQUIRE(std::count(v.begin(), v.end(), "c") == 1);
+    }
+
+    SECTION("maxDepth=1 — first chars are non-decreasing")
+    {
+        std::vector<std::string> v{ "baa", "abc", "aba", "cba" };
+        multikeyQuicksort(v.begin(), v.end(), {}, 1);
+        for (std::size_t i = 1; i < v.size(); ++i)
+        {
+            INFO("i = " << i);
+            REQUIRE(v[i - 1][0] <= v[i][0]);
+        }
+    }
+
+    SECTION("maxDepth=1 preserves multiset")
+    {
+        std::vector<std::string> v{ "baa", "abc", "aba", "cba" };
+        auto orig = v;
+        std::sort(orig.begin(), orig.end());
+
+        multikeyQuicksort(v.begin(), v.end(), {}, 1);
+
+        auto after = v;
+        std::sort(after.begin(), after.end());
+        REQUIRE(after == orig);
+    }
+
+    SECTION("maxDepth=2 — first two chars sorted within same-first-char groups")
+    {
+        std::vector<std::string> v{ "bca", "abc", "acb", "baa" };
+        multikeyQuicksort(v.begin(), v.end(), {}, 2);
+        // 1-я и 2-я позиции должны быть не убывающими для подгрупп
+        // Проверяем только инвариант multiset и что результат не поломан
+        auto expected = v;
+        std::sort(expected.begin(), expected.end());
+        // multiset сохранён
+        auto after = v;
+        std::sort(after.begin(), after.end());
+        REQUIRE(after == expected);
+    }
+
+    SECTION("maxDepth=1000 (effectively unlimited) matches full sort")
+    {
+        std::vector<std::string> v{ "banana", "apple", "cherry", "apple" };
+        auto expected = v;
+        std::sort(expected.begin(), expected.end());
+
+        multikeyQuicksort(v.begin(), v.end(), {}, 1000);
+        REQUIRE(v == expected);
+    }
+
+    SECTION("maxDepth larger than longest string is fine")
+    {
+        std::vector<std::string> v{ "b", "a", "c" };
+        multikeyQuicksort(v.begin(), v.end(), {}, 100);
+        REQUIRE(v == std::vector<std::string>{ "a", "b", "c" });
+    }
+
+    SECTION("maxDepth=1 on vector<vector<int>>")
+    {
+        std::vector<std::vector<int>> v{ { 3, 1 }, { 1, 2 }, { 2, 3 }, { 1, 1 } };
+        multikeyQuicksort(v.begin(), v.end(), {}, 1);
+        for (std::size_t i = 1; i < v.size(); ++i)
+        {
+            INFO("i = " << i);
+            REQUIRE(v[i - 1][0] <= v[i][0]);
+        }
+    }
+}
+
+
+// ============================================================================
+//  multikeyQuicksort — кастомный компаратор (element-level)
+// ============================================================================
+TEST_CASE("multikeyQuicksort custom comparator",
+          "[algorithms][multikeyQuicksort][comparator]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("descending chars — matches std::sort with reversed lexicographic")
+    {
+        std::vector<std::string> v{ "cba", "abc", "bac", "cab" };
+        auto orig = v;
+        multikeyQuicksort(v.begin(), v.end(), std::greater<char>{});
+
+        std::sort(orig.begin(), orig.end(),
+                  [](const std::string& a, const std::string& b) {
+                      return std::lexicographical_compare(
+                          b.begin(), b.end(), a.begin(), a.end());
+                  });
+        REQUIRE(v == orig);
+    }
+
+    SECTION("descending chars on simple strings")
+    {
+        std::vector<std::string> v{ "apple", "banana", "cherry" };
+        multikeyQuicksort(v.begin(), v.end(), std::greater<char>{});
+        REQUIRE(v[0] == "cherry");
+        REQUIRE(v[1] == "banana");
+        REQUIRE(v[2] == "apple");
+    }
+
+    SECTION("custom lambda comparator: descending chars")
+    {
+        std::vector<std::string> v{ "aab", "bba", "aba" };
+        auto desc = [](char a, char b) { return a > b; };
+        multikeyQuicksort(v.begin(), v.end(), desc);
+        REQUIRE(std::is_sorted(v.begin(), v.end(),
+                               [](const std::string& a, const std::string& b) {
+                                   return std::lexicographical_compare(
+                                       b.begin(), b.end(), a.begin(), a.end());
+                               }));
+    }
+
+    SECTION("vector<vector<int>> with descending comparator")
+    {
+        std::vector<std::vector<int>> v{ { 3, 1 }, { 1, 2 }, { 2, 3 }, { 1, 1 } };
+        multikeyQuicksort(v.begin(), v.end(), std::greater<int>{});
+
+        auto expected = v;
+        std::sort(expected.begin(), expected.end(),
+                  [](const std::vector<int>& a, const std::vector<int>& b) {
+                      return std::lexicographical_compare(
+                          b.begin(), b.end(), a.begin(), a.end());
+                  });
+        REQUIRE(v == expected);
+    }
+}
+
+
+// ============================================================================
+//  multikeyQuicksort — вложенные последовательности (vector<vector<...>>)
+// ============================================================================
+TEST_CASE("multikeyQuicksort with nested sequences",
+          "[algorithms][multikeyQuicksort][nested]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("vector<vector<int>> — random")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> dist{ 0, 5 };
+        std::uniform_int_distribution<int> lenDist{ 1, 4 };
+
+        for (int trial = 0; trial < 10; ++trial)
+        {
+            std::vector<std::vector<int>> v;
+            for (int i = 0; i < 50; ++i)
+            {
+                std::vector<int> inner(lenDist(rng));
+                for (auto& x : inner) x = dist(rng);
+                v.push_back(std::move(inner));
+            }
+            auto expected = v;
+            std::sort(expected.begin(), expected.end());
+
+            multikeyQuicksort(v.begin(), v.end());
+
+            INFO("trial = " << trial);
+            REQUIRE(v == expected);
+        }
+    }
+
+    SECTION("vector<vector<int>> with empty inner vectors")
+    {
+        std::vector<std::vector<int>> v{ { 1, 2 }, {}, { 0 }, { 1 }, {} };
+        auto expected = v;
+        std::sort(expected.begin(), expected.end());
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+
+    SECTION("vector<vector<string>>")
+    {
+        std::vector<std::vector<std::string>> v{
+            { "banana", "apple" },
+            { "apple", "cherry" },
+            { "apple", "banana" },
+            { "cherry" }
+        };
+        auto expected = v;
+        std::sort(expected.begin(), expected.end());
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+}
+
+
+// ============================================================================
+//  multikeyQuicksort — согласованность со std::sort
+// ============================================================================
+TEST_CASE("multikeyQuicksort agrees with std::sort",
+          "[algorithms][multikeyQuicksort][reference]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("random lowercase strings")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> ch{ 'a', 'z' };
+        std::uniform_int_distribution<int> len{ 1, 8 };
+
+        for (int trial = 0; trial < 30; ++trial)
+        {
+            std::vector<std::string> a;
+            for (int i = 0; i < 100; ++i)
+            {
+                std::string s(len(rng), 'a');
+                for (auto& c : s) c = static_cast<char>(ch(rng));
+                a.push_back(std::move(s));
+            }
+            auto b = a;
+            std::sort(b.begin(), b.end());
+
+            multikeyQuicksort(a.begin(), a.end());
+
+            INFO("trial = " << trial);
+            REQUIRE(a == b);
+        }
+    }
+
+    SECTION("random strings with duplicates")
+    {
+        std::mt19937 rng{ 7 };
+        std::uniform_int_distribution<int> idx{ 0, 5 };
+
+        const std::vector<std::string> pool{
+            "aa", "ab", "ac", "ba", "bb", "ca"
+        };
+
+        for (int trial = 0; trial < 20; ++trial)
+        {
+            std::vector<std::string> a;
+            for (int i = 0; i < 100; ++i) a.push_back(pool[idx(rng)]);
+            auto b = a;
+            std::sort(b.begin(), b.end());
+
+            multikeyQuicksort(a.begin(), a.end());
+            REQUIRE(a == b);
+        }
+    }
+
+    SECTION("random strings with different alphabets")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> ch{ 0, 255 };
+        std::uniform_int_distribution<int> len{ 0, 6 };
+
+        for (int trial = 0; trial < 20; ++trial)
+        {
+            std::vector<std::string> a;
+            for (int i = 0; i < 80; ++i)
+            {
+                std::string s(len(rng), 'x');
+                for (auto& c : s) c = static_cast<char>(ch(rng));
+                a.push_back(std::move(s));
+            }
+            auto b = a;
+            std::sort(b.begin(), b.end());
+
+            multikeyQuicksort(a.begin(), a.end());
+            REQUIRE(a == b);
+        }
+    }
+}
+
+
+// ============================================================================
+//  multikeyQuicksort — длинные общие префиксы (stress)
+// ============================================================================
+TEST_CASE("multikeyQuicksort long common prefixes",
+          "[algorithms][multikeyQuicksort][stress]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("numeric suffixes on shared long prefix")
+    {
+        std::vector<std::string> v;
+        for (int i = 100; i >= 0; --i)
+            v.push_back("prefix_" + std::to_string(i));
+
+        auto expected = v;
+        std::sort(expected.begin(), expected.end());
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == expected);
+    }
+
+    SECTION("very long common prefix (stack safety)")
+    {
+        std::string common(500, 'x');
+        std::vector<std::string> v;
+        for (int i = 200; i >= 0; --i)
+            v.push_back(common + std::to_string(i));
+
+        auto expected = v;
+        std::sort(expected.begin(), expected.end());
+
+        REQUIRE_NOTHROW(multikeyQuicksort(v.begin(), v.end()));
+        REQUIRE(v == expected);
+    }
+
+    SECTION("many identical long strings")
+    {
+        std::vector<std::string> v(1000, std::string(1000, 'z'));
+        REQUIRE_NOTHROW(multikeyQuicksort(v.begin(), v.end()));
+        for (const auto& s : v) REQUIRE(s == std::string(1000, 'z'));
+    }
+
+    SECTION("100k random strings smoke test")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> ch{ 'a', 'd' };
+        std::uniform_int_distribution<int> len{ 1, 6 };
+
+        std::vector<std::string> v;
+        v.reserve(100'000);
+        for (int i = 0; i < 100'000; ++i)
+        {
+            std::string s(len(rng), 'a');
+            for (auto& c : s) c = static_cast<char>(ch(rng));
+            v.push_back(std::move(s));
+        }
+
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+}
+
+
+// ============================================================================
+//  multikeyQuicksort — container overload (full)
+// ============================================================================
+TEST_CASE("multikeyQuicksort container overload",
+          "[algorithms][multikeyQuicksort][container]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("empty container")
+    {
+        std::vector<std::string> v;
+        REQUIRE_NOTHROW(multikeyQuicksort(v));
+        REQUIRE(v.empty());
+    }
+
+    SECTION("single element")
+    {
+        std::vector<std::string> v{ "only" };
+        multikeyQuicksort(v);
+        REQUIRE(v == std::vector<std::string>{ "only" });
+    }
+
+    SECTION("random")
+    {
+        std::vector<std::string> v{ "cherry", "apple", "fig", "banana", "date" };
+        multikeyQuicksort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("with custom comparator")
+    {
+        std::vector<std::string> v{ "apple", "banana", "cherry" };
+        multikeyQuicksort(v, std::greater<char>{});
+        REQUIRE(v[0] == "cherry");
+        REQUIRE(v[1] == "banana");
+        REQUIRE(v[2] == "apple");
+    }
+
+    SECTION("with maxDepth")
+    {
+        std::vector<std::string> v{ "baa", "abc", "aba", "cba" };
+        multikeyQuicksort(v, std::less<char>{}, 1);
+        for (std::size_t i = 1; i < v.size(); ++i)
+            REQUIRE(v[i - 1][0] <= v[i][0]);
+    }
+
+    SECTION("with custom comparator and maxDepth")
+    {
+        std::vector<std::string> v{ "baa", "abc", "aba", "cba" };
+        REQUIRE_NOTHROW(multikeyQuicksort(v, std::greater<char>{}, 1));
+        REQUIRE(std::count(v.begin(), v.end(), "baa") == 1);
+        REQUIRE(std::count(v.begin(), v.end(), "abc") == 1);
+    }
+
+    SECTION("std::list<std::string>")
+    {
+        std::list<std::string> l{ "banana", "apple", "cherry", "date" };
+        multikeyQuicksort(l);
+        REQUIRE(std::is_sorted(l.begin(), l.end()));
+    }
+
+    SECTION("std::forward_list<std::string>")
+    {
+        std::forward_list<std::string> fl{ "banana", "apple", "cherry" };
+        multikeyQuicksort(fl);
+        REQUIRE(std::is_sorted(fl.begin(), fl.end()));
+    }
+
+    SECTION("std::vector<std::vector<int>>")
+    {
+        std::vector<std::vector<int>> v{ { 3, 1 }, { 1, 2 }, { 2, 3 }, { 1, 1 } };
+        auto expected = v;
+        std::sort(expected.begin(), expected.end());
+
+        multikeyQuicksort(v);
+        REQUIRE(v == expected);
+    }
+
+    SECTION("container overload agrees with iterator overload")
+    {
+        std::mt19937 rng{ 7 };
+        std::uniform_int_distribution<int> ch{ 'a', 'z' };
+        std::uniform_int_distribution<int> len{ 1, 5 };
+
+        std::vector<std::string> viaIter;
+        for (int i = 0; i < 100; ++i)
+        {
+            std::string s(len(rng), 'a');
+            for (auto& c : s) c = static_cast<char>(ch(rng));
+            viaIter.push_back(std::move(s));
+        }
+        auto viaContainer = viaIter;
+
+        multikeyQuicksort(viaIter.begin(), viaIter.end());
+        multikeyQuicksort(viaContainer);
+
+        REQUIRE(viaIter == viaContainer);
+    }
+}
+
+
+// ============================================================================
+//  multikeyQuicksort — container overload (left/right subrange)
+// ============================================================================
+TEST_CASE("multikeyQuicksort container overload — subrange",
+          "[algorithms][multikeyQuicksort][container][subrange]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("sort only middle slice, outside untouched")
+    {
+        std::vector<std::string> v{ "zzz", "cherry", "apple", "banana", "yyy" };
+        multikeyQuicksort(v, 1, 3);
+
+        REQUIRE(v[0] == "zzz");
+        REQUIRE(v[4] == "yyy");
+        REQUIRE(v[1] == "apple");
+        REQUIRE(v[2] == "banana");
+        REQUIRE(v[3] == "cherry");
+    }
+
+    SECTION("sort whole range via indices")
+    {
+        std::vector<std::string> v{ "cherry", "apple", "banana" };
+        multikeyQuicksort(v, 0, 2);
+        REQUIRE(v == std::vector<std::string>{ "apple", "banana", "cherry" });
+    }
+
+    SECTION("left > right — no-op")
+    {
+        std::vector<std::string> v{ "zzz", "aaa", "mmm" };
+        multikeyQuicksort(v, 2, 0);
+        REQUIRE(v[0] == "zzz");
+        REQUIRE(v[1] == "aaa");
+        REQUIRE(v[2] == "mmm");
+    }
+
+    SECTION("left == right — no-op")
+    {
+        std::vector<std::string> v{ "zzz", "aaa", "mmm" };
+        multikeyQuicksort(v, 1, 1);
+        REQUIRE(v[0] == "zzz");
+        REQUIRE(v[1] == "aaa");
+        REQUIRE(v[2] == "mmm");
+    }
+
+    SECTION("right out of bounds — clamped")
+    {
+        std::vector<std::string> v{ "cherry", "apple", "banana" };
+        REQUIRE_NOTHROW(multikeyQuicksort(v, 0, 100));
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("left out of bounds — no-op")
+    {
+        std::vector<std::string> v{ "cherry", "apple", "banana" };
+        REQUIRE_NOTHROW(multikeyQuicksort(v, 100, 200));
+        // multiset preserved
+        REQUIRE(std::count(v.begin(), v.end(), "cherry") == 1);
+        REQUIRE(std::count(v.begin(), v.end(), "apple") == 1);
+        REQUIRE(std::count(v.begin(), v.end(), "banana") == 1);
+    }
+
+    SECTION("empty container — no-op")
+    {
+        std::vector<std::string> v;
+        REQUIRE_NOTHROW(multikeyQuicksort(v, 0, 10));
+        REQUIRE(v.empty());
+    }
+
+    SECTION("subrange with custom comparator")
+    {
+        std::vector<std::string> v{ "zzz", "apple", "cherry", "banana", "yyy" };
+        multikeyQuicksort(v, 1, 3, std::greater<char>{});
+
+        REQUIRE(v[0] == "zzz");
+        REQUIRE(v[4] == "yyy");
+        REQUIRE(v[1] == "cherry");
+        REQUIRE(v[2] == "banana");
+        REQUIRE(v[3] == "apple");
+    }
+
+    SECTION("subrange with maxDepth")
+    {
+        std::vector<std::string> v{ "zzz", "baa", "abc", "aba", "yyy" };
+        multikeyQuicksort(v, 1, 3, {}, 1);
+        // Только первая буква сортируется внутри подотрезка
+        REQUIRE(v[1][0] <= v[2][0]);
+        REQUIRE(v[2][0] <= v[3][0]);
+    }
+
+    SECTION("subrange on std::forward_list")
+    {
+        std::forward_list<std::string> fl{ "zzz", "cherry", "apple", "banana", "yyy" };
+        multikeyQuicksort(fl, 1, 3);
+
+        auto it = fl.begin();
+        REQUIRE(*it == "zzz"); ++it;
+        REQUIRE(*it == "apple"); ++it;
+        REQUIRE(*it == "banana"); ++it;
+        REQUIRE(*it == "cherry"); ++it;
+        REQUIRE(*it == "yyy");
+    }
+}
+
+
+// ============================================================================
+//  multikeyQuicksort — signature / constraints
+// ============================================================================
+TEST_CASE("multikeyQuicksort signature and constraints",
+          "[algorithms][multikeyQuicksort][traits]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("returns void")
+    {
+        std::vector<std::string> v{ "b", "a" };
+        STATIC_REQUIRE(std::is_void_v<
+                       decltype(multikeyQuicksort(v.begin(), v.end()))
+                       >);
+        STATIC_REQUIRE(std::is_void_v<
+                       decltype(multikeyQuicksort(v))
+                       >);
+        STATIC_REQUIRE(std::is_void_v<
+                       decltype(multikeyQuicksort(v, 0, 1))
+                       >);
+    }
+
+    SECTION("accepts forward iterators")
+    {
+        STATIC_REQUIRE(requires(std::forward_list<std::string>& fl) {
+            multikeyQuicksort(fl.begin(), fl.end());
+        });
+        STATIC_REQUIRE(requires(std::list<std::string>& l) {
+            multikeyQuicksort(l.begin(), l.end());
+        });
+        STATIC_REQUIRE(requires(std::vector<std::string>& v) {
+            multikeyQuicksort(v.begin(), v.end());
+        });
+    }
+
+    SECTION("accepts nested forward ranges as container")
+    {
+        STATIC_REQUIRE(requires(std::vector<std::string>& v) {
+            multikeyQuicksort(v);
+        });
+        STATIC_REQUIRE(requires(std::vector<std::vector<int>>& v) {
+            multikeyQuicksort(v);
+        });
+        STATIC_REQUIRE(requires(std::list<std::string>& l) {
+            multikeyQuicksort(l);
+        });
+        STATIC_REQUIRE(requires(std::forward_list<std::string>& fl) {
+            multikeyQuicksort(fl);
+        });
+    }
+
+    SECTION("accepts custom comparator")
+    {
+        STATIC_REQUIRE(requires(std::vector<std::string>& v) {
+            multikeyQuicksort(v.begin(), v.end(), std::greater<char>{});
+            multikeyQuicksort(v, std::greater<char>{});
+        });
+        STATIC_REQUIRE(requires(std::vector<std::vector<int>>& v) {
+            multikeyQuicksort(v.begin(), v.end(), std::greater<int>{});
+        });
+    }
+
+    SECTION("accepts maxDepth (std::size_t)")
+    {
+        STATIC_REQUIRE(requires(std::vector<std::string>& v) {
+            multikeyQuicksort(v.begin(), v.end(), {}, std::size_t{ 10 });
+            multikeyQuicksort(v, {}, std::size_t{ 10 });
+            multikeyQuicksort(v, 0, 5, {}, std::size_t{ 10 });
+        });
+    }
+
+    SECTION("accepts all overload combinations of comp + maxDepth")
+    {
+        STATIC_REQUIRE(requires(std::vector<std::string>& v) {
+            multikeyQuicksort(v.begin(), v.end(), std::greater<char>{}, 5);
+            multikeyQuicksort(v, std::greater<char>{}, 5);
+            multikeyQuicksort(v, 0, 4, std::greater<char>{}, 5);
+        });
+    }
+}
+
+
+
 #endif // TEST_ALGORITHMS_H

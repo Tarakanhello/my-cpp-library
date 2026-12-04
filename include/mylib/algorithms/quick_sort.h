@@ -1,6 +1,7 @@
 #ifndef QUICK_SORT_H
 #define QUICK_SORT_H
 
+#include <concepts>
 #include <cstddef>
 #include <iterator>
 #include <utility>
@@ -21,7 +22,34 @@ concept NESTED_CONTAINER = std::ranges::forward_range<CONTAINER> &&
                            std::ranges::forward_range<std::ranges::range_value_t<CONTAINER>>;
 
 
+template<typename INNER_CONTAINER>
+struct DefaultElementComparatorHelper
+{
+    using type = mylib::comparators::DefaultComparator<std::ranges::range_value_t<INNER_CONTAINER>>;
+};
 
+template<typename INNER_CONTAINER>
+    requires requires(std::ranges::range_value_t<INNER_CONTAINER> a,
+                      std::ranges::range_value_t<INNER_CONTAINER> b)
+    {
+        { INNER_CONTAINER::traits_type::lt(a, b) } -> std::convertible_to<bool>;
+    }
+struct DefaultElementComparatorHelper<INNER_CONTAINER>
+{
+    using CharT = std::ranges::range_value_t<INNER_CONTAINER>;
+    using Traits = typename INNER_CONTAINER::traits_type;
+
+    struct type
+    {
+        constexpr bool operator()(CharT lhs, CharT rhs) const noexcept
+        {
+            return Traits::lt(lhs, rhs);
+        }
+    };
+};
+
+template<typename INNER_CONTAINER>
+using DefaultElementComparator = typename DefaultElementComparatorHelper<INNER_CONTAINER>::type;
 
 /**
  * @brief Provides uniform element access and size calculation for forward ranges.
@@ -112,9 +140,8 @@ struct DefaultAccessor
  * @tparam COMPARATOR Binary predicate type used to compare individual elements at `depth`.
  */
 template<std::ranges::forward_range CONTAINER,
-         typename ACCESSOR = DefaultAccessor<CONTAINER>,
-         typename COMPARATOR = mylib::comparators::
-         DefaultComparator<std::ranges::range_value_t<CONTAINER>>>
+         typename COMPARATOR = DefaultElementComparator<CONTAINER>,
+         typename ACCESSOR = DefaultAccessor<CONTAINER>>
 struct MultikeyQuicksortComparator
 {
     using ConstIterator = std::ranges::iterator_t<const CONTAINER>;
@@ -560,8 +587,9 @@ void quickSort(IT begin, IT end, const COMPARATOR& comp = COMPARATOR())
  *       comparisons of shared prefixes. Not a stable sort.
  */
 template<std::forward_iterator IT, std::sentinel_for<IT> S,
-         typename COMPARATOR = mylib::comparators::DefaultComparator
-            <std::ranges::range_value_t<std::iter_value_t<IT>>>>
+         typename InnerValue = std::ranges::range_value_t<std::iter_value_t<IT>>,
+         std::strict_weak_order<InnerValue, InnerValue> COMPARATOR = detail::DefaultElementComparator
+            <std::iter_value_t<IT>>>
     requires std::ranges::forward_range<std::iter_value_t<IT>>
 void multikeyQuicksort(IT begin, S end,
                        const COMPARATOR& comp = {},
@@ -583,7 +611,10 @@ void multikeyQuicksort(IT begin, S end,
         }
     }() };
 
-    detail::MultikeyQuicksortComparator<std::iter_value_t<IT>> comparator{ comp };
+    detail::MultikeyQuicksortComparator<std::iter_value_t<IT>,
+                COMPARATOR,
+                detail::DefaultAccessor<std::iter_value_t<IT>>> comparator{ comp };
+
     mylib::Stack<IT> stack;
     mylib::Stack<std::size_t> depth;
     stack.push(begin);
@@ -653,8 +684,10 @@ void multikeyQuicksort(IT begin, S end,
  * @note Does nothing if `left >= right`. Indices are safely clamped to container bounds.
  */
 template<detail::NESTED_CONTAINER CONTAINER,
-         typename COMPARATOR = mylib::comparators::DefaultComparator
-            <std::ranges::range_value_t<std::ranges::range_value_t<CONTAINER>>>>
+         typename InnerContainer = std::ranges::range_value_t<CONTAINER>,
+         typename InnerValue = std::ranges::range_value_t<InnerContainer>,
+         std::strict_weak_order<InnerValue, InnerValue> COMPARATOR =
+            detail::DefaultElementComparator<InnerContainer>>
 void multikeyQuicksort(CONTAINER& container,
                        std::size_t left,
                        std::size_t right,
@@ -689,8 +722,10 @@ void multikeyQuicksort(CONTAINER& container,
  * @param maxDepth Maximum prefix depth to sort up to (defaults to unlimited).
  */
 template<detail::NESTED_CONTAINER CONTAINER,
-         typename COMPARATOR = mylib::comparators::DefaultComparator
-            <std::ranges::range_value_t<std::ranges::range_value_t<CONTAINER>>>>
+         typename InnerContainer = std::ranges::range_value_t<CONTAINER>,
+         typename InnerValue = std::ranges::range_value_t<InnerContainer>,
+         std::strict_weak_order<InnerValue, InnerValue> COMPARATOR =
+            detail::DefaultElementComparator<InnerContainer>>
 void multikeyQuicksort(CONTAINER& container,
                        const COMPARATOR& comp = {},
                        std::size_t maxDepth = std::numeric_limits<std::size_t>::max())
