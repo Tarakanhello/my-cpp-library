@@ -4,6 +4,8 @@
 #include <concepts>
 #include <cstddef>
 #include <iterator>
+#include <limits>
+#include <ranges>
 #include <utility>
 
 #include "mylib/algorithms/insertion_sort.h"
@@ -21,11 +23,25 @@ template<typename CONTAINER>
 concept NESTED_CONTAINER = std::ranges::forward_range<CONTAINER> &&
                            std::ranges::forward_range<std::ranges::range_value_t<CONTAINER>>;
 
+template<typename T>
+struct ElementTypeHelper
+{
+    using type = T;
+};
 
-template<typename INNER_CONTAINER>
+template<std::ranges::forward_range T>
+struct ElementTypeHelper<T>
+{
+    using type = std::ranges::range_value_t<T>;
+};
+
+template<typename T>
+using ElementType = typename ElementTypeHelper<T>::type;
+
+template<typename T>
 struct DefaultElementComparatorHelper
 {
-    using type = mylib::comparators::DefaultComparator<std::ranges::range_value_t<INNER_CONTAINER>>;
+    using type = mylib::comparators::DefaultComparator<ElementType<T>>;
 };
 
 template<typename INNER_CONTAINER>
@@ -52,16 +68,17 @@ template<typename INNER_CONTAINER>
 using DefaultElementComparator = typename DefaultElementComparatorHelper<INNER_CONTAINER>::type;
 
 /**
- * @brief Provides uniform element access and size calculation for forward ranges.
+ * @brief Provides uniform element access and size calculation for forward ranges and scalars.
  *
  * This helper functor abstracts away differences between container types,
  * allowing algorithms to retrieve an iterator at a specific index and determine
  * the size of a range or container in O(1) time for sized/random-access ranges
- * and O(N) time for general forward ranges.
+ * and O(N) time for general forward ranges. For non-range scalar types,
+ * treats the value as a single-element sequence of size 1.
  *
- * @tparam CONTAINER A type satisfying the `std::ranges::forward_range` concept.
+ * @tparam CONTAINER A range type or scalar element type.
  */
-template<std::ranges::forward_range CONTAINER>
+template<typename CONTAINER>
 struct DefaultAccessor
 {
     using ConstIterator = std::ranges::iterator_t<const CONTAINER>;
@@ -125,26 +142,49 @@ struct DefaultAccessor
 };
 
 
+/**
+ * @brief Partial specialization of DefaultAccessor for non-range scalar types.
+ *
+ * Treats a single scalar value as a sequence of length 1, returning its address
+ * as a constant pointer iterator.
+ *
+ * @tparam T A non-range scalar type (e.g., `int`, `double`).
+ */
+template<typename T>
+    requires (!std::ranges::forward_range<T>)
+struct DefaultAccessor<T>
+{
+    using ConstIterator = const T*;
 
+    ConstIterator operator()(const T& item, std::size_t /*index*/) const noexcept
+    {
+        return &item;
+    }
+
+    constexpr std::size_t size(const T& /*item*/) const noexcept
+    {
+        return 1;
+    }
+};
 
 /**
- * @brief Compares two sequences at a specific element position (depth).
+ * @brief Compares two sequences (or scalar items) at a specific element position (depth).
  *
  * Designed for use in Multi-key Quicksort (Three-way Radix Quicksort).
  * Instead of comparing entire containers from index 0, this comparator examines
  * only the elements at the current `depth` index, safely handling sequences
  * that terminate earlier than `depth` (shorter sequences are ordered before longer ones).
  *
- * @tparam CONTAINER The inner sequence type (e.g., `std::string`, `std::vector`).
- * @tparam ACCESSOR Functor type providing indexed access and size queries for `CONTAINER`.
+ * @tparam T The inner sequence type (e.g., `std::string`, `std::vector`) or scalar type.
  * @tparam COMPARATOR Binary predicate type used to compare individual elements at `depth`.
+ * @tparam ACCESSOR Functor type providing indexed access and size queries for `T`.
  */
-template<std::ranges::forward_range CONTAINER,
-         typename COMPARATOR = DefaultElementComparator<CONTAINER>,
-         typename ACCESSOR = DefaultAccessor<CONTAINER>>
+template<typename T,
+         typename COMPARATOR = DefaultElementComparator<T>,
+         typename ACCESSOR = DefaultAccessor<T>>
 struct MultikeyQuicksortComparator
 {
-    using ConstIterator = std::ranges::iterator_t<const CONTAINER>;
+    using ConstIterator = typename ACCESSOR::ConstIterator;
 
     ACCESSOR accessor;
     COMPARATOR comp;
@@ -171,15 +211,15 @@ struct MultikeyQuicksortComparator
     void setDepth(std::size_t newDepth) noexcept { depth = newDepth; }
 
     /**
-     * @brief Compares two containers at the current `depth`.
+     * @brief Compares two items/sequences at the current `depth`.
      *
-     * @param left The left-hand side sequence.
-     * @param right The right-hand side sequence.
+     * @param left The left-hand side sequence or item.
+     * @param right The right-hand side sequence or item.
      * @return true If `left` is strictly less than `right` at `depth`, or if `left`
      *              has ended while `right` still has elements.
      * @return false Otherwise.
      */
-    bool operator()(const CONTAINER& left, const CONTAINER& right) const
+    bool operator()(const T& left, const T& right) const
     {
         if(depth < accessor.size(left))
         {
@@ -567,30 +607,33 @@ void quickSort(IT begin, IT end, const COMPARATOR& comp = COMPARATOR())
 
 
 /**
- * @brief Sorts a range of sequences using iterative Multi-key Quicksort (Three-way Radix Quicksort).
+ * @brief Sorts a range of sequences or scalar elements using iterative Multi-key Quicksort.
  *
  * Partitions elements into three groups (less than, equal to, and greater than the pivot)
  * based on the element at the current `depth`, advancing to `depth + 1` only for the equal
  * partition. Uses an explicit stack instead of recursion to avoid stack overflow on inputs
- * with long common prefixes.
+ * with long common prefixes. For flat bidirectional ranges of scalars, automatically
+ * delegates to `quickSort`.
  *
- * @tparam IT A forward iterator type whose value type models `std::ranges::forward_range`.
+ * @tparam IT A forward iterator type.
  * @tparam S Sentinel type compatible with `IT`.
- * @tparam COMPARATOR Element-level comparison functor type.
+ * @tparam InnerType Value type pointed to by `IT`.
+ * @tparam ElemType Underlying element type (for sequences) or `InnerType` (for scalars).
+ * @tparam COMPARATOR Strict weak ordering comparator for `ElemType`.
  *
  * @param begin Iterator to the beginning of the range (inclusive).
  * @param end Sentinel/iterator marking the end of the range (exclusive).
- * @param comp Comparator used to order individual elements within sequences.
+ * @param comp Comparator used to order individual elements.
  * @param maxDepth Maximum prefix depth to sort up to (defaults to unlimited).
  *
  * @note Average time complexity is O(N log^2 N) or O(N log N + LCP), avoiding repeated
  *       comparisons of shared prefixes. Not a stable sort.
  */
 template<std::forward_iterator IT, std::sentinel_for<IT> S,
-         typename InnerValue = std::ranges::range_value_t<std::iter_value_t<IT>>,
-         std::strict_weak_order<InnerValue, InnerValue> COMPARATOR = detail::DefaultElementComparator
-            <std::iter_value_t<IT>>>
-    requires std::ranges::forward_range<std::iter_value_t<IT>>
+         typename InnerType = std::iter_value_t<IT>,
+         typename ElemType = detail::ElementType<InnerType>,
+         std::strict_weak_order<ElemType, ElemType> COMPARATOR = detail::DefaultElementComparator
+            <InnerType>>
 void multikeyQuicksort(IT begin, S end,
                        const COMPARATOR& comp = {},
                        std::size_t maxDepth = std::numeric_limits<std::size_t>::max())
@@ -599,6 +642,7 @@ void multikeyQuicksort(IT begin, S end,
     {
         return;
     }
+
 
     IT endIt{ [begin, end]() -> IT {
         if constexpr(std::same_as<IT, S>)
@@ -611,9 +655,15 @@ void multikeyQuicksort(IT begin, S end,
         }
     }() };
 
-    detail::MultikeyQuicksortComparator<std::iter_value_t<IT>,
+    if constexpr(!std::ranges::forward_range<InnerType> && std::bidirectional_iterator<IT>)
+    {
+        quickSort(begin, endIt, comp);
+        return;
+    }
+
+    detail::MultikeyQuicksortComparator<InnerType,
                 COMPARATOR,
-                detail::DefaultAccessor<std::iter_value_t<IT>>> comparator{ comp };
+                detail::DefaultAccessor<InnerType>> comparator{ comp };
 
     mylib::Stack<IT> stack;
     mylib::Stack<std::size_t> depth;
@@ -670,24 +720,26 @@ void multikeyQuicksort(IT begin, S end,
 
 
 /**
- * @brief Sorts a sub-range of a nested container using Multi-key Quicksort.
+ * @brief Sorts a sub-range of a container in-place using Multi-key Quicksort.
  *
- * @tparam CONTAINER A nested forward range (e.g., `std::vector<std::string>`).
- * @tparam COMPARATOR Element-level comparison functor type.
+ * @tparam CONTAINER A forward range of sequences (e.g., `std::vector<std::string>`) or scalars.
+ * @tparam InnerType Value type of `CONTAINER`.
+ * @tparam ElemType Underlying element type (for sequences) or `InnerType` (for scalars).
+ * @tparam COMPARATOR Strict weak ordering comparator for `ElemType`.
  *
- * @param container The container of sequences to be partially sorted in-place.
+ * @param container The container to be partially sorted in-place.
  * @param left Zero-based starting index of the sub-range (inclusive).
  * @param right Zero-based ending index of the sub-range (inclusive).
- * @param comp Comparator used to order individual elements within sequences.
+ * @param comp Comparator used to order individual elements.
  * @param maxDepth Maximum prefix depth to sort up to (defaults to unlimited).
  *
  * @note Does nothing if `left >= right`. Indices are safely clamped to container bounds.
  */
-template<detail::NESTED_CONTAINER CONTAINER,
-         typename InnerContainer = std::ranges::range_value_t<CONTAINER>,
-         typename InnerValue = std::ranges::range_value_t<InnerContainer>,
-         std::strict_weak_order<InnerValue, InnerValue> COMPARATOR =
-            detail::DefaultElementComparator<InnerContainer>>
+template<std::ranges::forward_range CONTAINER,
+         typename InnerType = std::ranges::range_value_t<CONTAINER>,
+         typename ElemType = detail::ElementType<InnerType>,
+         std::strict_weak_order<ElemType, ElemType> COMPARATOR =
+            detail::DefaultElementComparator<InnerType>>
 void multikeyQuicksort(CONTAINER& container,
                        std::size_t left,
                        std::size_t right,
@@ -712,20 +764,22 @@ void multikeyQuicksort(CONTAINER& container,
 
 
 /**
- * @brief Sorts an entire nested container in-place using Multi-key Quicksort.
+ * @brief Sorts an entire container in-place using Multi-key Quicksort.
  *
- * @tparam CONTAINER A nested forward range (e.g., `std::vector<std::string>`).
- * @tparam COMPARATOR Element-level comparison functor type.
+ * @tparam CONTAINER A forward range of sequences (e.g., `std::vector<std::string>`) or scalars.
+ * @tparam InnerType Value type of `CONTAINER`.
+ * @tparam ElemType Underlying element type (for sequences) or `InnerType` (for scalars).
+ * @tparam COMPARATOR Strict weak ordering comparator for `ElemType`.
  *
- * @param container The container of sequences to sort.
- * @param comp Comparator used to order individual elements within sequences.
+ * @param container The container to sort.
+ * @param comp Comparator used to order individual elements.
  * @param maxDepth Maximum prefix depth to sort up to (defaults to unlimited).
  */
-template<detail::NESTED_CONTAINER CONTAINER,
-         typename InnerContainer = std::ranges::range_value_t<CONTAINER>,
-         typename InnerValue = std::ranges::range_value_t<InnerContainer>,
-         std::strict_weak_order<InnerValue, InnerValue> COMPARATOR =
-            detail::DefaultElementComparator<InnerContainer>>
+template<std::ranges::forward_range CONTAINER,
+         typename InnerType = std::ranges::range_value_t<CONTAINER>,
+         typename ElemType = detail::ElementType<InnerType>,
+         std::strict_weak_order<ElemType, ElemType> COMPARATOR =
+            detail::DefaultElementComparator<InnerType>>
 void multikeyQuicksort(CONTAINER& container,
                        const COMPARATOR& comp = {},
                        std::size_t maxDepth = std::numeric_limits<std::size_t>::max())
