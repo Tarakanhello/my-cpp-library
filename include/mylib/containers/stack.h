@@ -156,7 +156,7 @@ public:
         {
             throw std::out_of_range("Stack::pop() on empty stack");
         }
-        m_vector.resize(m_vector.size() - 1, T{}, false);
+        m_vector.pop_back();
     }
 
     /**
