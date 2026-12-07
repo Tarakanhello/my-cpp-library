@@ -1001,7 +1001,7 @@ TEST_CASE("SpeedTester + MonteCarloSimulate + compareAlgorithms",
 }
 
 
-/*
+
 TEST_CASE("test std::sort and mylib::algorithms::quickSort", "[speedtester]")
 {
     auto compareQuickSortWithStd{ [](size_t arraySize, size_t iterations)
@@ -1085,4 +1085,89 @@ TEST_CASE("test std::sort and mylib::algorithms::quickSort", "[speedtester]")
     compareQuickSortWithStd(100'000, 10);
 
 }
-*/
+
+TEST_CASE("multikeyQuicksort wins on common-prefix strings", "[speedtester]")
+{
+    auto run{ [](std::size_t arraySize, std::size_t iterations)
+        {
+            mylib::random::Randomizer rng;
+
+            static constexpr std::string_view kAlphabet = "abcdefghijklmnopqrstuvwxyz";
+            // ~41 символов общего префикса — типично для путей и URL
+            static constexpr std::string_view kPrefix =
+                "user://data/collection/version/segment/";
+            static constexpr std::size_t kTailLen = 12;
+
+            auto randomKey = [&]() -> std::string
+            {
+                std::string s(kPrefix);
+                s.reserve(kPrefix.size() + kTailLen);
+                for (std::size_t i = 0; i < kTailLen; ++i)
+                    s.push_back(kAlphabet[static_cast<std::size_t>(
+                        rng.inRange(std::size_t{0}, kAlphabet.size() - 1))]);
+                return s;
+            };
+
+            std::vector<std::string> originalData(arraySize);
+            for (auto& s : originalData)
+                s = randomKey();
+
+            // -------- Проверка корректности (один прогон) --------
+            {
+                auto mine = originalData;
+                auto ref  = originalData;
+                mylib::algorithms::multikeyQuicksort(mine.begin(), mine.end());
+                std::sort(ref.begin(), ref.end());
+                REQUIRE(mine == ref);
+            }
+
+            // -------- Бенчмарк multikeyQuicksort --------
+            auto benchmarkMy = [&originalData]() -> double
+            {
+                std::vector<std::string> dataToSort{ originalData };
+                mylib::utility::SpeedTester tester([&dataToSort](){
+                    mylib::algorithms::multikeyQuicksort(
+                        dataToSort.begin(), dataToSort.end());
+                });
+                return tester();
+            };
+
+            // -------- Бенчмарк std::sort --------
+            auto benchmarkStd = [&originalData]() -> double
+            {
+                std::vector<std::string> dataToSort{ originalData };
+                mylib::utility::SpeedTester tester([&dataToSort](){
+                    std::sort(dataToSort.begin(), dataToSort.end());
+                });
+                return tester();
+            };
+
+            auto statsMy  = mylib::math::MonteCarloSimulate(benchmarkMy,  iterations);
+            auto statsStd = mylib::math::MonteCarloSimulate(benchmarkStd, iterations);
+            auto result   = mylib::math::compareAlgorithms(statsMy, statsStd);
+
+            std::cout << "--- Common-prefix strings, N=" << arraySize
+                      << ", LCP=" << kPrefix.size()
+                      << ", tail=" << kTailLen << " ---\n";
+            std::cout << "My multikeyQSort: " << statsMy.getMean()  * 1000 << " ms\n";
+            std::cout << "std::sort:        " << statsStd.getMean() * 1000 << " ms\n";
+            std::cout << "Difference:       " << result.meanDifference * 1000 << " ms\n";
+            std::cout << "Error margin:     " << result.error95    * 1000 << " ms\n\n";
+
+            if (result.isSignificant)
+            {
+                if (result.meanDifference < 0)
+                    std::cout << "✅ MY MULTIKEY QUICKSORT IS FASTER!\n\n";
+                else
+                    std::cout << "❌ std::sort IS FASTER.\n\n";
+            }
+            else
+            {
+                std::cout << "🤝 NO DIFFERENCE (within error margin).\n\n";
+            }
+        }};
+
+    run(10,      1000);
+    run(1000,     100);
+    run(100'000,   10);
+}
