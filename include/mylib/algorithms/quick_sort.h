@@ -525,6 +525,82 @@ std::pair<IT, IT> partition3(IT begin, IT end, const COMPARATOR& comp = COMPARAT
     return { leftBound, rightBound };
 }
 
+
+
+
+/**
+ * @brief Performs single-pass three-way partitioning (Dijkstra's Dutch National Flag)
+ *        around a pivot element.
+ *
+ * Ideal for Multi-key Quicksort where large runs of equal elements (common prefixes)
+ * occur at each depth, avoiding a second pass over the equal partition.
+ * Falls back to two-pass `partition3` for forward-only iterators.
+ *
+ * @tparam IT Forward iterator type.
+ * @tparam COMPARATOR Strict weak ordering comparator.
+ *
+ * @param begin Iterator to the beginning of the range (inclusive).
+ * @param end Iterator to the end of the range (exclusive).
+ * @param comp Comparator used to determine order.
+ *
+ * @return std::pair<IT, IT> Pair `(leftBound, rightBound)` delimiting `[leftBound, rightBound)` == pivot.
+ */
+template<std::forward_iterator IT,
+         typename COMPARATOR = comparators::DefaultComparator<std::iter_value_t<IT>>>
+std::pair<IT, IT> partition3SinglePass(IT begin, IT end, const COMPARATOR& comp = COMPARATOR())
+{
+    if(begin == end)
+    {
+        return { begin, end };
+    }
+
+    if constexpr(std::bidirectional_iterator<IT>)
+    {
+        std::iter_swap(begin, pickPivot(begin, end, comp));
+
+        IT lt{ begin };
+        IT i{ std::next(begin) };
+        IT gt{ end };
+
+        while(i != gt)
+        {
+            if(comp(*i, *lt))
+            {
+                std::iter_swap(lt, i);
+                ++lt;
+                ++i;
+            }
+            else if(comp(*lt, *i))
+            {
+                --gt;
+                std::iter_swap(i, gt);
+            }
+            else
+            {
+                ++i;
+            }
+        }
+
+        return{ lt, gt };
+    }
+    else
+    {
+        return partition3(begin, end, comp);
+    }
+}
+
+
+template <typename IT>
+struct SortTask
+{
+    IT left{};
+    IT right{};
+    std::size_t depth{ 0 };
+
+    constexpr SortTask() noexcept = default;
+    constexpr SortTask(IT l, IT r, std::size_t d) noexcept
+        : left{ l }, right{ r }, depth{ d } {}
+};
 } // end namespace detail
 
 
@@ -665,42 +741,30 @@ void multikeyQuicksort(IT begin, S end,
                 COMPARATOR,
                 detail::DefaultAccessor<InnerType>> comparator{ comp };
 
-    mylib::Stack<IT> stack;
-    mylib::Stack<std::size_t> depth;
-    stack.push(begin);
-    stack.push(endIt);
-    depth.push(0);
+    mylib::Stack<detail::SortTask<IT>> stack;
+    stack.push(begin, endIt, 0);
     while(stack)
     {
-        std::size_t currentDepth{ depth.top() };
-        depth.pop();
-
-        comparator.setDepth(currentDepth);
-
-        auto right{ stack.top() };
-        stack.pop();
-        auto left{ stack.top() };
+        auto [left, right, currentDepth]{ stack.top() };
         stack.pop();
 
         if(left != right &&
            std::next(left) != right && currentDepth < maxDepth)
         {
-            auto [leftBound, rightBound]{ detail::partition3(left, right, comparator) };
+            comparator.setDepth(currentDepth);
+
+            auto [leftBound, rightBound]{ detail::partition3SinglePass(left, right, comparator) };
 
             //left side
             if(left != leftBound && std::next(left) != leftBound)
             {
-                stack.push(left);
-                stack.push(leftBound);
-                depth.push(currentDepth);
+                stack.push(left, leftBound, currentDepth);
             }
 
             //right side
             if(rightBound != right && std::next(rightBound) != right)
             {
-                stack.push(rightBound);
-                stack.push(right);
-                depth.push(currentDepth);
+                stack.push(rightBound, right, currentDepth);
             }
 
             //middle part
@@ -708,9 +772,7 @@ void multikeyQuicksort(IT begin, S end,
                std::next(leftBound) != rightBound &&
                currentDepth < comparator.accessor.size(*leftBound))
             {
-                stack.push(leftBound);
-                stack.push(rightBound);
-                depth.push(currentDepth + 1);
+                stack.push(leftBound, rightBound, currentDepth + 1);
             }
         }
     }
