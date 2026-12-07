@@ -100,9 +100,9 @@ namespace mylib
          */
         constexpr void destroyElements(size_t from, size_t to) noexcept;
 
-        static constexpr size_t maxSize() noexcept
+        static constexpr size_type maxSize() noexcept
         {
-            return std::numeric_limits<size_t>::max() / sizeof(T);
+            return static_cast<size_type>(std::numeric_limits<std::ptrdiff_t>::max()) / sizeof(T);
         }
 
         /**
@@ -1077,18 +1077,11 @@ double mylib::Vector<T, ALLOCATOR>::norm() const
 template<typename T, typename ALLOCATOR>
 T mylib::Vector<T, ALLOCATOR>::pop_back() noexcept
 {
-    assert(!empty());
-
-    T temp{ back() };
-
-    resize(size() - 1);
-
-    if(empty())
-    {
-        clear();
-    }
-
-    return temp;
+    assert(!empty() && "Vector::pop_back() called on empty vector");
+    --m_size;
+    T result{ std::move(m_data[m_size]) };
+    m_data[m_size].~T();
+    return result;
 }
 
 
@@ -1268,6 +1261,11 @@ void mylib::Vector<T, ALLOCATOR>::reserve(size_t newCap)
 template<typename T, typename ALLOCATOR>
 void mylib::Vector<T, ALLOCATOR>::resize(size_t newSize, const T& value, bool shrink)
 {
+    if (newSize > maxSize())
+    {
+        throw std::length_error("Vector::resize: newSize exceeds maxSize()");
+    }
+
     if(newSize == m_size)
     {
         return;
