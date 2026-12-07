@@ -457,6 +457,27 @@ namespace mylib
         void push_back(T&& element);
 
         /**
+         * @brief Вставляет элемент в конец (перегрузка для rvalue).
+         * @param element Элемент для добавления (перемещается).
+         */
+        template<typename... ARGS>
+        void push_back(ARGS&&... args)
+        {
+            if(m_size == m_capacity)
+            {
+                if (m_size == maxSize())
+                {
+                    throw std::length_error("Vector max size reached");
+                }
+                reallocateBuffer(calculateNewCapacity(m_size + 1, maxSize(), MinCapacity, "mylib::Vector"), m_size + 1, std::forward<ARGS>(args)...);
+                return;
+            }
+
+            new (&m_data[m_size]) T(std::forward<ARGS>(args)...);
+            ++m_size;
+        }
+
+        /**
          * @brief Резервирует память для как минимум newCap элементов.
          * @param newCap Желаемая ёмкость.
          * @note Если newCap <= текущей ёмкости, ничего не делает.
