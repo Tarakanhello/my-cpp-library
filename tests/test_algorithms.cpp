@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cstdint>
+#include <deque>
 #include <forward_list>
 #include <functional>
 #include <list>
@@ -4647,6 +4649,638 @@ TEST_CASE("multikeyQuicksort — Bitset/ChunkedArray sanitizer smoke",
         }
 
         REQUIRE(actual == expected);
+    }
+}
+
+// ============================================================================
+//  Flat scalars — iterator overload: базовые сценарии
+// ============================================================================
+TEST_CASE("multikeyQuicksort flat scalars — iterator basic scenarios",
+          "[algorithms][multikeyQuicksort][flat][iterator]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("empty range")
+    {
+        std::vector<int> v;
+        REQUIRE_NOTHROW(multikeyQuicksort(v.begin(), v.end()));
+        REQUIRE(v.empty());
+    }
+
+    SECTION("single element")
+    {
+        std::vector<int> v{ 42 };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == std::vector<int>{ 42 });
+    }
+
+    SECTION("two elements — both orders")
+    {
+        std::vector<int> a{ 2, 1 };
+        multikeyQuicksort(a.begin(), a.end());
+        REQUIRE(a == std::vector<int>{ 1, 2 });
+
+        std::vector<int> b{ 1, 2 };
+        multikeyQuicksort(b.begin(), b.end());
+        REQUIRE(b == std::vector<int>{ 1, 2 });
+    }
+
+    SECTION("three elements")
+    {
+        std::vector<int> v{ 3, 1, 2 };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == std::vector<int>{ 1, 2, 3 });
+    }
+
+    SECTION("already sorted")
+    {
+        std::vector<int> v{ 1, 2, 3, 4, 5 };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == std::vector<int>{ 1, 2, 3, 4, 5 });
+    }
+
+    SECTION("reverse sorted")
+    {
+        std::vector<int> v{ 5, 4, 3, 2, 1 };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == std::vector<int>{ 1, 2, 3, 4, 5 });
+    }
+
+    SECTION("random permutation")
+    {
+        std::vector<int> v{ 5, 2, 8, 1, 9, 3, 7, 4, 6 };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == std::vector<int>{ 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+    }
+
+    SECTION("with duplicates")
+    {
+        std::vector<int> v{ 3, 1, 2, 3, 1, 2, 1 };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(std::count(v.begin(), v.end(), 1) == 3);
+        REQUIRE(std::count(v.begin(), v.end(), 2) == 2);
+        REQUIRE(std::count(v.begin(), v.end(), 3) == 2);
+    }
+
+    SECTION("all identical")
+    {
+        std::vector<int> v{ 7, 7, 7, 7, 7 };
+        multikeyQuicksort(v.begin(), v.end());
+        for (int x : v) REQUIRE(x == 7);
+    }
+
+    SECTION("negative values")
+    {
+        std::vector<int> v{ -3, 5, -1, 0, -10 };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(v.front() == -10);
+        REQUIRE(v.back() == 5);
+    }
+
+    SECTION("doubles")
+    {
+        std::vector<double> v{ 3.14, 1.41, 2.71, 1.73 };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("vector<char> — chars sorted")
+    {
+        std::vector<char> v{ 'd', 'b', 'c', 'a' };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(v == std::vector<char>{ 'a', 'b', 'c', 'd' });
+    }
+
+    SECTION("std::string via iterator overload")
+    {
+        std::string s{ "dbca" };
+        multikeyQuicksort(s.begin(), s.end());
+        REQUIRE(s == "abcd");
+    }
+
+    SECTION("subrange sorting — outside untouched")
+    {
+        std::vector<int> v{ 99, 3, 1, 2, 88 };
+        multikeyQuicksort(v.begin() + 1, v.begin() + 4);
+        REQUIRE(v[0] == 99);
+        REQUIRE(v[4] == 88);
+        REQUIRE(std::is_sorted(v.begin() + 1, v.begin() + 4));
+    }
+}
+
+
+// ============================================================================
+//  Flat scalars — iterator overload: компаратор и maxDepth
+// ============================================================================
+TEST_CASE("multikeyQuicksort flat scalars — comparator and maxDepth",
+          "[algorithms][multikeyQuicksort][flat][comparator][maxDepth]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("descending comparator")
+    {
+        std::vector<int> v{ 1, 5, 3, 2, 4 };
+        auto desc = [](int a, int b) { return a > b; };
+        multikeyQuicksort(v.begin(), v.end(), desc);
+        REQUIRE(std::is_sorted(v.begin(), v.end(), std::greater<int>{}));
+        REQUIRE(v.front() == 5);
+        REQUIRE(v.back() == 1);
+    }
+
+    SECTION("by absolute value")
+    {
+        std::vector<int> v{ -5, 3, -1, 4, -2 };
+        auto byAbs = [](int a, int b) { return std::abs(a) < std::abs(b); };
+        multikeyQuicksort(v.begin(), v.end(), byAbs);
+        REQUIRE(std::abs(v[0]) == 1);
+        REQUIRE(std::abs(v[4]) == 5);
+    }
+
+    SECTION("std::greater<int> comparator")
+    {
+        std::vector<int> v{ 3, 1, 4, 1, 5 };
+        multikeyQuicksort(v.begin(), v.end(), std::greater<int>{});
+        REQUIRE(std::is_sorted(v.begin(), v.end(), std::greater<int>{}));
+    }
+
+    SECTION("maxDepth ignored on flat scalars — full sort still produced")
+    {
+        std::vector<int> v{ 5, 2, 8, 1, 9, 3 };
+        multikeyQuicksort(v.begin(), v.end(), {}, 1);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("maxDepth + custom comparator on flat scalars")
+    {
+        std::vector<int> v{ 3, 1, 4, 1, 5 };
+        multikeyQuicksort(v.begin(), v.end(), std::greater<int>{}, 2);
+        REQUIRE(std::is_sorted(v.begin(), v.end(), std::greater<int>{}));
+    }
+}
+
+
+// ============================================================================
+//  Flat scalars — iterator overload: bidirectional контейнеры
+// ============================================================================
+TEST_CASE("multikeyQuicksort flat scalars — bidirectional containers",
+          "[algorithms][multikeyQuicksort][flat][containers]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("std::list<int>")
+    {
+        std::list<int> l{ 5, 2, 8, 1, 9, 3, 7, 4, 6 };
+        multikeyQuicksort(l.begin(), l.end());
+        REQUIRE(std::is_sorted(l.begin(), l.end()));
+        REQUIRE(l.front() == 1);
+        REQUIRE(l.back() == 9);
+    }
+
+    SECTION("std::deque<int>")
+    {
+        std::deque<int> d{ 5, 2, 8, 1, 9, 3, 7 };
+        multikeyQuicksort(d.begin(), d.end());
+        REQUIRE(std::is_sorted(d.begin(), d.end()));
+    }
+
+    SECTION("std::list<int> with duplicates")
+    {
+        std::list<int> l{ 3, 1, 3, 5, 3, 2 };
+        multikeyQuicksort(l.begin(), l.end());
+        REQUIRE(std::is_sorted(l.begin(), l.end()));
+        REQUIRE(std::count(l.begin(), l.end(), 3) == 3);
+    }
+
+    SECTION("mylib::Vector<int>")
+    {
+        mylib::Vector<int> v{ 3, 1, 4, 1, 5 };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("std::vector<uint8_t> as flat scalars")
+    {
+        std::vector<uint8_t> v{ 0b1010, 0b0011, 0b1100 };
+        multikeyQuicksort(v.begin(), v.end());
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(v[0] == 0b0011);
+    }
+}
+
+
+// ============================================================================
+//  Flat scalars — container overload (full sort)
+// ============================================================================
+TEST_CASE("multikeyQuicksort flat scalars — container overload",
+          "[algorithms][multikeyQuicksort][flat][container]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("empty container")
+    {
+        std::vector<int> v;
+        REQUIRE_NOTHROW(multikeyQuicksort(v));
+        REQUIRE(v.empty());
+    }
+
+    SECTION("single element")
+    {
+        std::vector<int> v{ 42 };
+        multikeyQuicksort(v);
+        REQUIRE(v == std::vector<int>{ 42 });
+    }
+
+    SECTION("random vector<int>")
+    {
+        std::vector<int> v{ 3, 1, 4, 1, 5, 9, 2, 6 };
+        multikeyQuicksort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("vector<int> with custom comparator")
+    {
+        std::vector<int> v{ 1, 5, 3, 2, 4 };
+        multikeyQuicksort(v, std::greater<int>{});
+        REQUIRE(std::is_sorted(v.begin(), v.end(), std::greater<int>{}));
+    }
+
+    SECTION("vector<int> with maxDepth (ignored) — still fully sorted")
+    {
+        std::vector<int> v{ 5, 2, 8, 1 };
+        multikeyQuicksort(v, mylib::comparators::DefaultComparator<std::ranges::range_value_t<decltype(v)>>{}, 2);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("std::list<int>")
+    {
+        std::list<int> l{ 5, 3, 1, 4, 2 };
+        multikeyQuicksort(l);
+        REQUIRE(std::is_sorted(l.begin(), l.end()));
+    }
+
+    SECTION("std::deque<int>")
+    {
+        std::deque<int> d{ 5, 3, 1, 4, 2 };
+        multikeyQuicksort(d);
+        REQUIRE(std::is_sorted(d.begin(), d.end()));
+    }
+
+    SECTION("std::vector<double>")
+    {
+        std::vector<double> v{ 3.14, 1.41, 2.71, 1.73 };
+        multikeyQuicksort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("std::string — full container overload")
+    {
+        std::string s{ "dbca" };
+        multikeyQuicksort(s);
+        REQUIRE(s == "abcd");
+    }
+
+    SECTION("mylib::Vector<int>")
+    {
+        mylib::Vector<int> v{ 4, 1, 3, 2 };
+        multikeyQuicksort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+}
+
+
+// ============================================================================
+//  Flat scalars — container overload (subrange)
+// ============================================================================
+TEST_CASE("multikeyQuicksort flat scalars — container subrange",
+          "[algorithms][multikeyQuicksort][flat][subrange]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("sort only middle slice, outside untouched")
+    {
+        std::vector<int> v{ 99, 3, 1, 2, 88 };
+        multikeyQuicksort(v, 1, 3);
+        REQUIRE(v[0] == 99);
+        REQUIRE(v[4] == 88);
+        REQUIRE(std::is_sorted(v.begin() + 1, v.begin() + 4));
+    }
+
+    SECTION("sort whole range via indices")
+    {
+        std::vector<int> v{ 3, 1, 2 };
+        multikeyQuicksort(v, 0, 2);
+        REQUIRE(v == std::vector<int>{ 1, 2, 3 });
+    }
+
+    SECTION("left > right — no-op")
+    {
+        std::vector<int> v{ 3, 1, 2 };
+        multikeyQuicksort(v, 2, 0);
+        REQUIRE(v == std::vector<int>{ 3, 1, 2 });
+    }
+
+    SECTION("left == right — no-op")
+    {
+        std::vector<int> v{ 3, 1, 2 };
+        multikeyQuicksort(v, 1, 1);
+        REQUIRE(v == std::vector<int>{ 3, 1, 2 });
+    }
+
+    SECTION("right out of bounds — clamped")
+    {
+        std::vector<int> v{ 3, 1, 2 };
+        REQUIRE_NOTHROW(multikeyQuicksort(v, 0, 100));
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("subrange with custom comparator")
+    {
+        std::vector<int> v{ 99, 3, 1, 2, 88 };
+        multikeyQuicksort(v, 1, 3, std::greater<int>{});
+        REQUIRE(v[0] == 99);
+        REQUIRE(v[4] == 88);
+        REQUIRE(v[1] == 3);
+        REQUIRE(v[2] == 2);
+        REQUIRE(v[3] == 1);
+    }
+
+    SECTION("std::string subrange")
+    {
+        std::string s{ "xdbca" };
+        multikeyQuicksort(s, 1, 4);
+        REQUIRE(s[0] == 'x');
+        REQUIRE(s[1] == 'a');
+        REQUIRE(s[2] == 'b');
+        REQUIRE(s[3] == 'c');
+        REQUIRE(s[4] == 'd');
+    }
+}
+
+
+// ============================================================================
+//  Flat scalars — согласованность с quickSort и std::sort
+// ============================================================================
+TEST_CASE("multikeyQuicksort flat scalars — agreement with quickSort and std::sort",
+          "[algorithms][multikeyQuicksort][flat][reference]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+    using mylib::algorithms::quickSort;
+
+    SECTION("random ints — matches quickSort and std::sort")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> dist{ -1000, 1000 };
+
+        for (int trial = 0; trial < 30; ++trial)
+        {
+            std::vector<int> a(100), b, c;
+            for (auto& x : a) x = dist(rng);
+            b = a;
+            c = a;
+
+            multikeyQuicksort(a.begin(), a.end());
+            quickSort(b.begin(), b.end());
+            std::sort(c.begin(), c.end());
+
+            INFO("trial = " << trial);
+            REQUIRE(a == b);
+            REQUIRE(a == c);
+        }
+    }
+
+    SECTION("random doubles")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_real_distribution<double> dist{ -100.0, 100.0 };
+
+        for (int trial = 0; trial < 20; ++trial)
+        {
+            std::vector<double> a(100), b;
+            for (auto& x : a) x = dist(rng);
+            b = a;
+
+            multikeyQuicksort(a.begin(), a.end());
+            std::sort(b.begin(), b.end());
+            REQUIRE(a == b);
+        }
+    }
+
+    SECTION("random chars (via std::string)")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> ch{ 'a', 'z' };
+
+        for (int trial = 0; trial < 20; ++trial)
+        {
+            std::string s(100, 'a');
+            for (auto& c : s) c = static_cast<char>(ch(rng));
+            auto expected = s;
+            std::sort(expected.begin(), expected.end());
+
+            multikeyQuicksort(s.begin(), s.end());
+            REQUIRE(s == expected);
+        }
+    }
+}
+
+
+// ============================================================================
+//  Flat scalars — fuzz
+// ============================================================================
+TEST_CASE("multikeyQuicksort flat scalars — fuzz",
+          "[algorithms][multikeyQuicksort][flat][fuzz]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    std::mt19937 rng{ 12345 };
+    std::uniform_int_distribution<int> countDist{ 0, 200 };
+    std::uniform_int_distribution<int> valDist{ -1000, 1000 };
+
+    for (int trial = 0; trial < 30; ++trial)
+    {
+        int count = countDist(rng);
+        std::vector<int> v(count);
+        for (auto& x : v) x = valDist(rng);
+        auto expected = v;
+        std::sort(expected.begin(), expected.end());
+
+        multikeyQuicksort(v.begin(), v.end());
+
+        INFO("trial = " << trial << ", count = " << count);
+        REQUIRE(v == expected);
+    }
+}
+
+
+// ============================================================================
+//  Flat scalars — stress
+// ============================================================================
+TEST_CASE("multikeyQuicksort flat scalars — stress",
+          "[algorithms][multikeyQuicksort][flat][stress]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("100k random ints")
+    {
+        std::mt19937 rng{ 42 };
+        std::uniform_int_distribution<int> dist{ -1'000'000, 1'000'000 };
+
+        std::vector<int> v(100'000);
+        for (auto& x : v) x = dist(rng);
+
+        multikeyQuicksort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("already sorted 100k")
+    {
+        std::vector<int> v(100'000);
+        std::iota(v.begin(), v.end(), 0);
+
+        multikeyQuicksort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+        REQUIRE(v.front() == 0);
+        REQUIRE(v.back() == 99'999);
+    }
+
+    SECTION("reverse sorted 100k")
+    {
+        std::vector<int> v(100'000);
+        std::iota(v.rbegin(), v.rend(), 0);
+
+        multikeyQuicksort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("all equal 100k")
+    {
+        std::vector<int> v(100'000, 42);
+        multikeyQuicksort(v);
+        for (int x : v) REQUIRE(x == 42);
+    }
+}
+
+
+// ============================================================================
+//  Flat scalars — flat vs nested coexistence
+// ============================================================================
+TEST_CASE("multikeyQuicksort — flat and nested coexist correctly",
+          "[algorithms][multikeyQuicksort][flat][nested]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+
+    SECTION("vector<int> uses flat path")
+    {
+        std::vector<int> v{ 5, 2, 8, 1, 9 };
+        multikeyQuicksort(v);
+        REQUIRE(std::is_sorted(v.begin(), v.end()));
+    }
+
+    SECTION("vector<vector<int>> uses nested path")
+    {
+        std::vector<std::vector<int>> v{ { 2, 1 }, { 1, 2 }, { 1, 1 } };
+        auto expected = v;
+        std::sort(expected.begin(), expected.end());
+        multikeyQuicksort(v);
+        REQUIRE(v == expected);
+    }
+
+    SECTION("both in the same TU produce correct results")
+    {
+        std::vector<int> flat{ 3, 1, 2 };
+        std::vector<std::vector<int>> nested{ { 2, 1 }, { 1, 2 } };
+
+        multikeyQuicksort(flat.begin(), flat.end());
+        multikeyQuicksort(nested.begin(), nested.end());
+
+        REQUIRE(std::is_sorted(flat.begin(), flat.end()));
+        REQUIRE(std::is_sorted(nested.begin(), nested.end()));
+    }
+}
+
+
+// ============================================================================
+//  Flat scalars — signature / constraints
+// ============================================================================
+TEST_CASE("multikeyQuicksort flat scalars — signature and constraints",
+          "[algorithms][multikeyQuicksort][flat][traits]")
+{
+    using mylib::algorithms::multikeyQuicksort;
+    using mylib::algorithms::detail::NESTED_CONTAINER;
+
+    SECTION("returns void")
+    {
+        std::vector<int> v{ 2, 1 };
+        STATIC_REQUIRE(std::is_void_v<
+                       decltype(multikeyQuicksort(v.begin(), v.end()))
+                       >);
+        STATIC_REQUIRE(std::is_void_v<
+                       decltype(multikeyQuicksort(v))
+                       >);
+        STATIC_REQUIRE(std::is_void_v<
+                       decltype(multikeyQuicksort(v, 0, 1))
+                       >);
+    }
+
+    SECTION("accepts bidirectional iterators over scalars")
+    {
+        STATIC_REQUIRE(requires(std::vector<int>& v) {
+            multikeyQuicksort(v.begin(), v.end());
+        });
+        STATIC_REQUIRE(requires(std::list<int>& l) {
+            multikeyQuicksort(l.begin(), l.end());
+        });
+        STATIC_REQUIRE(requires(std::deque<int>& d) {
+            multikeyQuicksort(d.begin(), d.end());
+        });
+    }
+
+    SECTION("accepts scalar container overloads")
+    {
+        STATIC_REQUIRE(requires(std::vector<int>& v) {
+            multikeyQuicksort(v);
+            multikeyQuicksort(v, 0, 2);
+        });
+    }
+
+    SECTION("accepts custom comparator over scalars")
+    {
+        STATIC_REQUIRE(requires(std::vector<int>& v) {
+            multikeyQuicksort(v.begin(), v.end(), std::greater<int>{});
+            multikeyQuicksort(v, std::greater<int>{});
+            multikeyQuicksort(v, 0, 2, std::greater<int>{});
+        });
+    }
+
+    SECTION("accepts maxDepth on flat scalars")
+    {
+        STATIC_REQUIRE(requires(std::vector<int>& v) {
+            multikeyQuicksort(v.begin(), v.end(), {}, std::size_t{ 5 });
+            multikeyQuicksort(v, {}, std::size_t{ 5 });
+            multikeyQuicksort(v, 0, 2, {}, std::size_t{ 5 });
+        });
+    }
+
+    SECTION("std::string and vector<char> are flat ranges")
+    {
+        STATIC_REQUIRE(requires(std::string& s) {
+            multikeyQuicksort(s.begin(), s.end());
+            multikeyQuicksort(s);
+            multikeyQuicksort(s, 0, 2);
+        });
+        STATIC_REQUIRE(requires(std::vector<char>& v) {
+            multikeyQuicksort(v.begin(), v.end());
+            multikeyQuicksort(v);
+        });
+    }
+
+    SECTION("NESTED_CONTAINER is false for scalar containers")
+    {
+        STATIC_REQUIRE_FALSE(NESTED_CONTAINER<std::vector<int>>);
+        STATIC_REQUIRE_FALSE(NESTED_CONTAINER<std::vector<double>>);
+        STATIC_REQUIRE_FALSE(NESTED_CONTAINER<std::vector<char>>);
     }
 }
 
