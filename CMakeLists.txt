@@ -70,6 +70,7 @@ add_library(mylib STATIC
     include/mylib/algorithms/quick_sort.h
     include/mylib/algorithms/merge_sort.h
     include/mylib/algorithms/counting_sort.h
+    include/mylib/algorithms/permutation_sort.h
 
 
 
